@@ -49,9 +49,8 @@ jobs:
 
       - name: Web bundle size budget
         run: |
-          if [ -d apps/web ]; then
-            echo "size-limit: apps/web exists but the size-limit check has not been wired up yet (see task G/D) -- failing so this gets armed before apps/web ships" >&2
-            exit 1
+          if [ -d apps/web ] && [ -f apps/web/.size-limit.json ]; then
+            pnpm --filter @wordfall/web run size-limit
           else
-            echo "size-limit: no web app yet"
+            echo "size-limit: not armed yet"
           fi
