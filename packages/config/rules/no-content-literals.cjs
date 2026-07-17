@@ -21,7 +21,7 @@
  *     stray whitespace) is not an exact match and is left alone.
  */
 
-const HEX_COLOR_PATTERN = /^#[0-9a-f]{3}(?:[0-9a-f]{3})?(?:[0-9a-f]{2})?$/i;
+const HEX_COLOR_PATTERN = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 
 /**
  * @param {string} value
@@ -104,6 +104,15 @@ module.exports = {
         // checkable. `` `${name}` `` cannot be evaluated at lint time.
         if (node.expressions.length === 0 && node.quasis.length === 1) {
           checkValue(node, node.quasis[0].value.cooked ?? '');
+        }
+      },
+
+      JSXText(node) {
+        // Check trimmed JSX text value against forbiddenStrings only (not hex colors).
+        // Whitespace-only text is ignored.
+        const trimmedValue = node.value.trim();
+        if (trimmedValue.length > 0 && includesCaseInsensitive(forbiddenStrings, trimmedValue)) {
+          context.report({ node, messageId: 'contentLiteral' });
         }
       },
     };

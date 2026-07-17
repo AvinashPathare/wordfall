@@ -48,6 +48,20 @@ ruleTester.run('no-content-literals', rule, {
     },
     // Trailing/leading whitespace breaks the exact hex match.
     { code: 'const bg = "#20132B ";', options: [{ forbiddenStrings, allowedHexColors }] },
+    // 5-digit hex strings should NOT match and should be valid.
+    { code: 'const tag = "#abcde";', options: [{ forbiddenStrings, allowedHexColors }] },
+    // JSX text with non-forbidden content is valid.
+    {
+      code: '<h2>Retry</h2>',
+      options: [{ forbiddenStrings, allowedHexColors }],
+      languageOptions: { parserOptions: { ecmaFeatures: { jsx: true } } },
+    },
+    // Whitespace-only JSX text is valid (ignored).
+    {
+      code: '<h2>  </h2>',
+      options: [{ forbiddenStrings, allowedHexColors }],
+      languageOptions: { parserOptions: { ecmaFeatures: { jsx: true } } },
+    },
   ],
   invalid: [
     {
@@ -87,6 +101,13 @@ ruleTester.run('no-content-literals', rule, {
       code: 'const bg = "#20132B";',
       errors: [{ messageId: 'rawHexColor' }],
     },
+    // JSX text with forbidden content errors.
+    {
+      code: '<h2>Animals</h2>',
+      options: [{ forbiddenStrings, allowedHexColors }],
+      errors: [{ messageId: 'contentLiteral' }],
+      languageOptions: { parserOptions: { ecmaFeatures: { jsx: true } } },
+    },
   ],
 });
 
@@ -107,6 +128,17 @@ describe('createAppConfig scoping (integration)', () => {
 
   it('does not flag the same literal in a fixtures-style path outside src/**', () => {
     const messages = linter.verify('const category = "Animals";', config, 'fixtures/valid.json.ts');
+    expect(messages).toHaveLength(0);
+  });
+
+  it('flags a non-palette hex color from factory config in src/**/*.tsx', () => {
+    const messages = linter.verify('const color = "#A78BFA";', config, 'src/Colors.tsx');
+    expect(messages).toHaveLength(1);
+    expect(messages[0].messageId).toBe('rawHexColor');
+  });
+
+  it('does not flag a palette hex color from factory config in src/**/*.tsx', () => {
+    const messages = linter.verify('const color = "#20132B";', config, 'src/Colors.tsx');
     expect(messages).toHaveLength(0);
   });
 });
