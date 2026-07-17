@@ -1,5 +1,7 @@
 'use strict';
 
+const noContentLiterals = require('./rules/no-content-literals.cjs');
+
 /**
  * Shared ESLint 9+ flat-config factory for Wordfall workspace packages.
  *
@@ -32,4 +34,59 @@ function createConfig(options = {}) {
   ];
 }
 
-module.exports = { createConfig };
+// Seed category names and the fixed color palette below are the *enforcement*
+// values for the "content is config, not code" invariant (PRD §content). They
+// intentionally live here — the lint config, not app code — because a config
+// file is allowed to know what content looks like; app source is not. A later
+// design-tokens task may promote these to import from @wordfall/design-tokens
+// / @wordfall/content-schema fixtures as the canonical source of truth instead
+// of being duplicated here.
+const SEED_CATEGORY_NAMES = ['Animals', 'Sports', 'Movies', 'Things', 'Food', 'Countries', 'Music', 'Science'];
+const FIXED_COLOR_PALETTE = ['#20132B', '#2E1D3D', '#F4ECFF', '#FFB627', '#4ADE80', '#F0587B'];
+
+/**
+ * Flat-config array enforcing the "content is config, not code" invariant on
+ * app source (`src/**\/*.{ts,tsx}`). Apps spread this into their local
+ * `eslint.config.cjs` alongside `createConfig(...)`:
+ *
+ *   module.exports = [...createAppConfig(), ...createConfig({ denyGroups })];
+ *
+ * Returns two entries, mirroring `createConfig`'s shape: a broad matcher that
+ * sets `languageOptions` (so the array is self-sufficient even when not
+ * combined with `createConfig`), and a `src/**` -scoped matcher that applies
+ * the `wordfall/no-content-literals` rule.
+ *
+ * @returns {unknown[]} an ESLint flat-config array
+ */
+function createAppConfig() {
+  return [
+    {
+      files: ['**/*.{ts,tsx,cts,mts,js,jsx,cjs,mjs}'],
+      languageOptions: {
+        ecmaVersion: 'latest',
+        sourceType: 'module',
+      },
+    },
+    {
+      files: ['src/**/*.{ts,tsx}'],
+      plugins: {
+        wordfall: {
+          rules: {
+            'no-content-literals': noContentLiterals,
+          },
+        },
+      },
+      rules: {
+        'wordfall/no-content-literals': [
+          'error',
+          {
+            forbiddenStrings: SEED_CATEGORY_NAMES,
+            allowedHexColors: FIXED_COLOR_PALETTE,
+          },
+        ],
+      },
+    },
+  ];
+}
+
+module.exports = { createConfig, createAppConfig };
