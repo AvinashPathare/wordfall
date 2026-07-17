@@ -6,9 +6,9 @@
 
 **Goal:** Ship Wordfall v1.0 — a polished cross-platform Hangman (iOS, Android, Web) where 100% of playable content is published from a backend CMS and reaches every client in ≤5 minutes with no app-store release, fully playable offline.
 
-**Architecture:** A pnpm/Turborepo monorepo with one pure-TypeScript game core and one `ContentRepository` interface shared by all three clients; presentation is per-platform (React web, React Native mobile) but driven by shared headless hooks so UI renders only from state. The backend is deliberately boring: the CMS (Next.js + Supabase) materializes each publish into an immutable versioned JSON snapshot on CDN-fronted object storage; clients sync it with ETag/If-None-Match and atomically swap a persisted local snapshot, falling back to a build-time-generated seed pack.
+**Architecture:** A pnpm/Turborepo monorepo with one pure-TypeScript game core and one `ContentRepository` interface shared by all three clients; presentation is per-platform (React web, React Native mobile) but driven by shared headless hooks so UI renders only from state. The backend is deliberately boring: the CMS (Next.js on Railway, Neon Postgres) materializes each publish into an immutable versioned JSON snapshot served from a CDN-cached endpoint; clients sync it with ETag/If-None-Match and atomically swap a persisted local snapshot, falling back to a build-time-generated seed pack.
 
-**Tech Stack:** TypeScript everywhere · pnpm workspaces + Turborepo · Vitest + fast-check (unit/property) · Zod (schema) · React 18 + Vite + PWA (web) · React Native via Expo + Reanimated 3 + react-native-svg + MMKV (mobile) · Next.js + Supabase (Postgres, SSO auth, storage) for CMS/content service · Cloudflare CDN · Sentry (crashes) · self-hosted PostHog (analytics) · Playwright (web E2E) · Maestro (mobile E2E) · k6 (load) · GitHub Actions + EAS (CI/CD).
+**Tech Stack:** TypeScript everywhere · pnpm workspaces + Turborepo · Vitest + fast-check (unit/property) · Zod (schema) · React 18 + Vite + PWA (web) · React Native via Expo + Reanimated 3 + react-native-svg + MMKV (mobile) · Next.js + Auth.js (SSO) + Drizzle ORM on Railway with Neon serverless Postgres for CMS/content service · Cloudflare CDN in front of the Railway origin · Sentry (crashes) · self-hosted PostHog (analytics) · Playwright (web E2E) · Maestro (mobile E2E) · k6 (load) · GitHub Actions + EAS (CI/CD).
 
 ## Global Constraints
 
@@ -39,7 +39,7 @@ These are the calls an experienced game team would make now so nothing blocks M1
 
 | # | Decision | Rationale |
 |---|----------|-----------|
-| D1 (OQ1) | **Supabase** (managed Postgres + SSO auth + storage) + **Cloudflare CDN**. The "content service" read path is a static, immutable JSON file per publish — not a live API server. | Read-heavy static payload; ops ≈ 0 (matches PRD recommendation). 99.9% availability comes free from CDN + immutable files; origin outage only blocks *publishing*, never *playing*. |
+| D1 (OQ1) | **Neon** (managed serverless Postgres) + **Railway** (hosting for the CMS/content endpoint) + **Cloudflare CDN** in front, with **Auth.js** for SSO and **Drizzle** for migrations. Each publish is an immutable payload row; `/v1/content` serves the latest with ETag + `max-age=300` and the CDN absorbs read traffic. *(Per stakeholder direction 2026-07-18: use Neon and Railway.)* | Read-heavy static payload; managed ops ≈ 0 (matches PRD recommendation). 99.9% read availability comes from CDN caching immutable responses; a Railway/Neon outage only blocks *publishing*, never *playing* — clients keep the persisted snapshot and the CDN keeps serving the cached payload. |
 | D2 (OQ2) | **Self-hosted PostHog** (EU-hosted) with anonymous, resettable install ID; Sentry for crashes with PII scrubbing on. | Compliant anonymous mode, no vendor data-sharing to explain in a kids-adjacent privacy review. |
 | D3 (OQ3) | **License a casual SFX pack** (~10 cues mapped: key tap, correct pop, wrong stroke, win fanfare, lose sting, UI tick) behind a `SoundManager` interface. | Weeks faster than commissioning; the interface lets us swap in commissioned audio later without touching call sites. |
 | D4 (OQ4) | **Ship web as installable PWA at v1.0.** | The service worker is needed for offline-first anyway; the manifest + install prompt is ~1 day incremental. |
@@ -83,8 +83,8 @@ wordfall/
 ├── apps/
 │   ├── web/                      Vite + React PWA → Workstream G
 │   ├── mobile/                   Expo app (iOS + Android) → Workstream H
-│   └── cms/                      Next.js admin + publish pipeline → Workstreams D & E
-│       └── supabase/             migrations/ · seed.sql
+│   └── cms/                      Next.js admin + publish pipeline (deployed on Railway) → Workstreams D & E
+│       └── drizzle/              schema.ts · migrations/ · seed.ts (Neon Postgres)
 └── tooling/
     ├── generate-seed.ts          published snapshot → packages/content-client/seed/seed.json (D8)
     ├── payload-budget.ts         fails CI if snapshot > 100 KB gz (addition)
@@ -218,7 +218,7 @@ export interface Analytics { track(e: AnalyticsEvent): void; reset(): void /* ne
 ### 3.5 Content service HTTP contract
 
 - `GET /v1/content` with `If-None-Match: <etag>` → `200` + snapshot JSON (with `ETag`, `Cache-Control: public, max-age=300`) | `304`. HTTPS only, public read, IP rate-limited at the CDN. ETag = `"v<contentVersion>-<sha256[0..8] of body>"`.
-- Storage layout: `content/v{N}.json` immutable per publish; `content/latest.json` is what `/v1/content` serves. Rollback (F-CMS-07) = copy `v{K}.json` → publish as `v{N+1}` (a *new* version, never a pointer rewind, so client caches converge forward).
+- Storage layout: one immutable row per publish in `publishes(content_version, payload jsonb, payload_sha)`; `/v1/content` is a route handler serving the latest row's payload, cached by Cloudflare (`max-age=300`) and purged on publish. Rollback (F-CMS-07) = re-materialize version `K`'s payload as a *new* version `N+1` (never a pointer rewind, so client caches converge forward).
 
 ---
 
@@ -625,11 +625,11 @@ Produces `SettingsStore { sound, haptics, reduceMotionOverride — get/set, pers
 
 > Expanded into `2026-07-17-wordfall-content-service.md` at M1 start; contracts below are frozen.
 
-**Task D1 — Supabase project + schema (staging).** Files: `apps/cms/supabase/migrations/0001_init.sql`. Tables: `categories(id, name, slug, emoji, color, sort_order, enabled, locale)`, `words(id, category_id fk, text, hint, difficulty, enabled)`, `changesets(id, status: draft|in_review|published, author, created_at)`, `changeset_items(changeset_id, entity, entity_id, patch jsonb)`, `publishes(content_version serial, changeset_id, payload_sha, published_by, published_at)`, `audit_log(actor, action, entity, before, after, at)`, `profiles(user_id, role: editor|publisher|admin)`. RLS: editors write drafts only; only publishers insert into `publishes`; game clients have **no** database access of any kind (read path is the CDN file only). Test: SQL policy tests via Supabase's pgTAP harness (editor cannot publish; anon cannot select).
+**Task D1 — Neon database + schema (staging).** Files: `apps/cms/drizzle/schema.ts` + generated migrations (staging branch on Neon — use Neon's branching for staging vs. prod). Tables: `categories(id, name, slug, emoji, color, sort_order, enabled, locale)`, `words(id, category_id fk, text, hint, difficulty, enabled)`, `changesets(id, status: draft|in_review|published, author, created_at)`, `changeset_items(changeset_id, entity, entity_id, patch jsonb)`, `publishes(content_version serial, changeset_id, payload_sha, published_by, published_at)`, `audit_log(actor, action, entity, before, after, at)`, `profiles(user_id, role: editor|publisher|admin)`. Authorization is app-layer (no RLS on Neon): every server action/route handler checks `profiles.role` before writing; only publishers may insert into `publishes`; game clients have **no** database access of any kind (read path is the CDN-cached `/v1/content` endpoint only — the Neon connection string lives solely in Railway env vars). Test: authorization unit tests on the guard helpers (editor cannot publish; unauthenticated request → 401; write routes reject non-SSO sessions).
 
-**Task D2 — Materializer + upload.** Files: `apps/cms/src/server/materialize.ts`, test `materialize.test.ts`. Pure function `materialize(categories, words, config, version): ContentSnapshot` → validated by `parseSnapshot` (the same function clients run — CMS can never publish what a client would reject, by construction); serializer with stable key order so `payload_sha` is reproducible; uploader writes `content/v{N}.json` (immutable) then `content/latest.json`, then purges the CDN path. TDD: materialize output parses; disabled entities included (clients filter — payload stays the single source of truth); size check calls `tooling/payload-budget.ts`.
+**Task D2 — Materializer + upload.** Files: `apps/cms/src/server/materialize.ts`, test `materialize.test.ts`. Pure function `materialize(categories, words, config, version): ContentSnapshot` → validated by `parseSnapshot` (the same function clients run — CMS can never publish what a client would reject, by construction); serializer with stable key order so `payload_sha` is reproducible; publisher inserts the immutable `publishes` row (version, payload, sha) in one transaction, then purges the CDN path for `/v1/content`. TDD: materialize output parses; disabled entities included (clients filter — payload stays the single source of truth); size check calls `tooling/payload-budget.ts`.
 
-**Task D3 — Publish endpoint + rollback.** Next.js server action `publishChangeset(changesetId)`: requires publisher role → runs validation gates (E5) → increments `content_version` → materialize → upload → purge → audit row. `rollbackTo(version)`: reads immutable `v{K}.json`, republishes as `v{N+1}` (F-CMS-07). Integration test against Supabase local with a fake storage/CDN client: publish → latest.json ETag changes; rollback → content equals `v{K}` but version is `N+1`.
+**Task D3 — Publish endpoint + rollback.** Next.js server action `publishChangeset(changesetId)`: requires publisher role → runs validation gates (E5) → increments `content_version` → materialize → upload → purge → audit row. `rollbackTo(version)`: reads immutable version `K`'s payload row, republishes it as `v{N+1}` (F-CMS-07). Integration test against a local Postgres (same engine as Neon) with a fake CDN-purge client: publish → `/v1/content` ETag changes; rollback → content equals version `K` but `contentVersion` is `N+1`. Deploy note: Railway service for the CMS with `DATABASE_URL` pointing at the Neon staging branch; `railway.json` checked into `apps/cms/`.
 
 **Task D4 — Publish canary (addition).** `.github/workflows/canary.yml`: hourly on staging — create canary changeset → publish → poll the CDN URL until the new `contentVersion` is observable → assert ≤ 5 min → rollback → alert on failure. This is the PRD's ≤5-min promise, continuously enforced, and doubles as the scripted core of the M4 live-ops drill.
 
@@ -637,7 +637,7 @@ Produces `SettingsStore { sound, haptics, reduceMotionOverride — get/set, pers
 
 ## 10 · Workstream E — Admin CMS (M2–M3)
 
-> Expanded into `2026-07-17-wordfall-cms.md` at M2 start. Next.js App Router + Supabase SSR auth (SSO); UI built with the same design tokens (the CMS should feel like the product, not a spreadsheet).
+> Expanded into `2026-07-17-wordfall-cms.md` at M2 start. Next.js App Router on Railway + Auth.js SSO (Google Workspace provider) + Drizzle/Neon; UI built with the same design tokens (the CMS should feel like the product, not a spreadsheet).
 
 - **E1 Roles & auth shell** — SSO login, role guard per route, `profiles` admin screen (F-CMS-01). Test: publisher-only routes 403 for editors (Playwright).
 - **E2 Category CRUD** — form with live WCAG contrast validation: implement `contrastRatio(hex, '#20132B')` (WCAG relative-luminance formula) in `apps/cms/src/lib/contrast.ts` with unit tests (`#A78BFA` passes ≥4.5, `#3B2B4E` fails); publish-blocking (F-CMS-02). Emoji/icon picker; order via drag; enabled toggle.
