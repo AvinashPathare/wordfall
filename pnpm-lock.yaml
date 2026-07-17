@@ -62,6 +62,12 @@ importers:
         specifier: workspace:*
         version: link:../config
 
+  tooling:
+    devDependencies:
+      '@wordfall/config':
+        specifier: workspace:*
+        version: link:../packages/config
+
 packages:
 
   '@babel/helper-string-parser@7.29.7':
