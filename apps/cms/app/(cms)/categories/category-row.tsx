@@ -2,6 +2,7 @@
 
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
+import Link from 'next/link';
 import { useState } from 'react';
 import { deleteCategoryAction, toggleCategoryEnabledAction } from '../../../src/server/actions/category-server-actions';
 import { CategoryForm } from './category-form';
@@ -61,6 +62,10 @@ export function CategoryRowItem({ category }: CategoryRowItemProps) {
       {!category.enabled ? <span className="wf-badge wf-badge-disabled">Disabled</span> : null}
 
       <span className="wf-category-actions">
+        <Link className="wf-button-secondary" href={`/categories/${category.id}/words`}>
+          Words
+        </Link>
+
         <form action={toggleCategoryEnabledAction}>
           <input type="hidden" name="id" value={category.id} />
           <input type="hidden" name="enabled" value={(!category.enabled).toString()} />

@@ -5,6 +5,7 @@ import { HttpError, requireRole } from '../guards';
 import { effectiveCategories, openDraftFor, upsertPatch, upsertPatches } from '../changesets';
 import type { Patch, PatchEntry } from '../changesets';
 import { MIN_CONTRAST_RATIO } from '../../lib/contrast-rule';
+import { deriveUniqueId, slugify } from '../../lib/id';
 import type { CategoryRow } from '../materialize';
 import type { Session } from '../session';
 
@@ -58,28 +59,10 @@ function fieldErrorsFrom(error: CategorySchemaFailure['error']): Record<string, 
   return fieldErrors;
 }
 
-function slugify(name: string): string {
-  const base = name
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 48);
-  return base.length > 0 ? base : 'category';
-}
-
-/** Derives a category id from `name` (lowercase, hyphens), suffixing `-2`, `-3`, ... until it doesn't collide with `existingIds` (the effective view — live rows plus this author's own in-flight creates). */
-function deriveUniqueId(name: string, existingIds: readonly string[]): string {
-  const base = slugify(name);
-  const taken = new Set(existingIds);
-  if (!taken.has(base)) {
-    return base;
-  }
-  let suffix = 2;
-  while (taken.has(`${base}-${suffix}`)) {
-    suffix += 1;
-  }
-  return `${base}-${suffix}`;
+/** Derives a category id from `name` (lowercase, hyphens; `'category'` if the slug would otherwise be empty) — the `deriveUniqueId` base, before uniqueness suffixing. */
+function categoryIdBase(name: string): string {
+  const slug = slugify(name);
+  return slug.length > 0 ? slug : 'category';
 }
 
 /** The full desired `categories` row state a patch upsert carries — same field names as the Drizzle row (plan Global Constraint: patch = full desired row state). */
@@ -166,7 +149,7 @@ export async function createCategory(db: Db, session: Session | null, input: Cat
   const changesetId = await openDraftFor(db, actor);
   const effective = await effectiveCategories(db, changesetId);
 
-  const id = deriveUniqueId(input.name, effective.map((category) => category.id));
+  const id = deriveUniqueId(categoryIdBase(input.name), effective.map((category) => category.id));
   const sortOrder = effective.reduce((max, category) => Math.max(max, category.sortOrder), -1) + 1;
 
   return writeCategoryPatch(db, changesetId, {

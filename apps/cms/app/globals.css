@@ -400,3 +400,102 @@ select {
   border-color: var(--wf-color-gold);
   background: color-mix(in srgb, var(--wf-color-gold) 20%, transparent);
 }
+
+/* E3: word editor (app/(cms)/categories/[id]/words). Rows are flex layouts,
+ * not a literal <table>, so each row can be its own <form> — HTML doesn't
+ * allow a <form> to wrap a <tr>/<td> directly. `.wf-word-row form` uses the
+ * same `display: contents` technique `.wf-category-actions form` already
+ * uses (above) so a `<form>`'s own children flow directly into the row's
+ * flex layout instead of the `<form>` itself becoming a box.
+ */
+.wf-words-board {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  max-width: 62rem;
+}
+
+.wf-words-header {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.wf-words-table {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.wf-word-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  background: var(--wf-color-panel);
+  border-radius: 10px;
+  padding: 0.65rem 0.85rem;
+}
+
+.wf-word-row form {
+  display: contents;
+}
+
+.wf-word-row-labels {
+  background: transparent;
+  padding: 0 0.85rem;
+  font-size: 0.75rem;
+  opacity: 0.65;
+}
+
+.wf-word-cell-text {
+  flex: 1.1 1 8rem;
+}
+
+.wf-word-cell-hint {
+  flex: 1.4 1 9rem;
+}
+
+.wf-word-cell-difficulty {
+  flex: 1 1 8rem;
+}
+
+.wf-word-cell-enabled {
+  flex: 0 0 5.5rem;
+  display: flex;
+  align-items: center;
+  min-height: 2.2rem;
+}
+
+.wf-word-cell-status {
+  flex: 0 0 7rem;
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+  min-height: 2.2rem;
+}
+
+.wf-word-cell-actions {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 0.4rem;
+  align-items: flex-start;
+}
+
+.wf-word-cell-text input,
+.wf-word-cell-hint input,
+.wf-word-cell-difficulty select {
+  width: 100%;
+}
+
+.wf-word-difficulty-hint {
+  font-size: 0.75rem;
+  opacity: 0.7;
+  margin: 0.3rem 0 0;
+}
+
+.wf-word-create {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}

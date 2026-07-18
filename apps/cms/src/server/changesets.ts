@@ -1,7 +1,7 @@
 import { and, asc, eq } from 'drizzle-orm';
-import { categories, changesetItems, changesets } from '../../drizzle/schema';
+import { categories, changesetItems, changesets, words } from '../../drizzle/schema';
 import type { Db } from './db';
-import type { CategoryRow } from './materialize';
+import type { CategoryRow, WordRow } from './materialize';
 import type { Session } from './session';
 
 /**
@@ -12,12 +12,13 @@ import type { Session } from './session';
  * `openDraftFor`/`upsertPatch` (single-patch) / `upsertPatches` (multi-patch,
  * one transaction — added in E2 review for callers like `reorderCategories`
  * that must land several patches atomically) are the only way editor CRUD
- * ever writes, `listPatches`/`effectiveCategories` are the only way it ever
- * reads back a merged view. Nothing here ever touches the live
- * `categories`/`words` tables except to READ them for the overlay — writing
- * those tables is exclusively `publishChangeset` (patch application, E6) and
- * the canary/seed scripts (plan Global Constraint: "Tables = last-published
- * state ONLY").
+ * ever writes, `listPatches`/`effectiveCategories`/`effectiveWords` (the
+ * latter added in E3, same overlay semantics scoped to one category — see
+ * its own docstring) are the only way it ever reads back a merged view.
+ * Nothing here ever touches the live `categories`/`words` tables except to
+ * READ them for the overlay — writing those tables is exclusively
+ * `publishChangeset` (patch application, E6) and the canary/seed scripts
+ * (plan Global Constraint: "Tables = last-published state ONLY").
  */
 
 export type ChangesetEntity = 'category' | 'word';
@@ -195,4 +196,63 @@ export async function effectiveCategories(db: Db, changesetId: number): Promise<
   }
 
   return sortCategoryRows([...merged.values()]);
+}
+
+/** Code-point string comparison, mirroring `materialize.ts`'s own (unexported) helper of the same name — kept local here rather than imported, since `materialize.ts` doesn't export it. */
+function compareStrings(a: string, b: string): number {
+  if (a === b) return 0;
+  return a < b ? -1 : 1;
+}
+
+/**
+ * E3: the editor's working view of `words`, scoped to one `categoryId` —
+ * live rows for that category with `changesetId`'s word patches overlaid.
+ * Same overlay semantics as `effectiveCategories` (a create patch with no
+ * live row appears, an edit patch replaces its live row's fields entirely,
+ * a `{"deleted":true}` patch removes it), plus one rule `effectiveCategories`
+ * doesn't need: a non-delete patch whose OWN `categoryId` field doesn't
+ * match the requested `categoryId` is excluded outright — and, if a live row
+ * with that `entityId` existed in this category, removed from the view too
+ * (a patch that reassigns a word to a different category is, from this
+ * category's perspective, indistinguishable from a delete). This is what
+ * makes cross-category isolation hold even though `changeset_items` has no
+ * per-category partitioning of its own: `words.ts`'s `deriveUniqueId`
+ * namespaces every word id by its owning category at creation time (so an
+ * accidental id collision across categories shouldn't happen in practice),
+ * but this check keeps `effectiveWords` correct on its own terms regardless.
+ *
+ * Sorted `(categoryId, id)`, matching `materialize.ts`'s canonical word
+ * order (the `categoryId` component of that tie-break is moot here — every
+ * returned row shares the requested `categoryId` — kept only for parity with
+ * that module's sort key, since `words.ts`'s create/update flows read this
+ * list back to decide id uniqueness and never assume an order beyond "by
+ * id").
+ */
+export async function effectiveWords(db: Db, changesetId: number, categoryId: string): Promise<WordRow[]> {
+  const [liveRows, patchRows] = await Promise.all([
+    db.select().from(words).where(eq(words.categoryId, categoryId)),
+    db
+      .select()
+      .from(changesetItems)
+      .where(and(eq(changesetItems.changesetId, changesetId), eq(changesetItems.entity, 'word')))
+      .orderBy(asc(changesetItems.id)),
+  ]);
+
+  const merged = new Map<string, WordRow>();
+  for (const row of liveRows) {
+    merged.set(row.id, row);
+  }
+
+  for (const item of patchRows) {
+    const patch = item.patch as Patch;
+    if (isDeletePatch(patch) || patch.categoryId !== categoryId) {
+      merged.delete(item.entityId);
+    } else {
+      merged.set(item.entityId, patch as unknown as WordRow);
+    }
+  }
+
+  return [...merged.values()].sort(
+    (a, b) => compareStrings(a.categoryId, b.categoryId) || compareStrings(a.id, b.id),
+  );
 }

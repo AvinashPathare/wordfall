@@ -1,8 +1,9 @@
 import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
-import { categories, changesetItems, changesets } from '../drizzle/schema';
+import { categories, changesetItems, changesets, words } from '../drizzle/schema';
 import {
   effectiveCategories,
+  effectiveWords,
   findOpenDraftFor,
   listPatches,
   openDraftFor,
@@ -29,6 +30,18 @@ async function seedLiveCategory(
     sortOrder: 0,
     enabled: true,
     locale: 'en',
+    ...overrides,
+  });
+}
+
+async function seedLiveWord(db: Db, overrides: Partial<typeof words.$inferInsert> = {}): Promise<void> {
+  await db.insert(words).values({
+    id: 'animals-dog',
+    categoryId: 'animals',
+    text: 'DOG',
+    hint: '',
+    difficulty: 'easy',
+    enabled: true,
     ...overrides,
   });
 }
@@ -337,6 +350,116 @@ describe('changesets.ts overlay API', () => {
       const effectiveB = await effectiveCategories(db, changesetIdB);
 
       expect(effectiveB[0]).toMatchObject({ id: 'animals', name: 'Animals' });
+    });
+  });
+
+  describe('effectiveWords', () => {
+    it('returns live word rows for the category, sorted by id, when there are no patches', async () => {
+      const db = await createTestDb();
+      await seedLiveCategory(db, { id: 'animals' });
+      await seedLiveWord(db, { id: 'animals-dog', categoryId: 'animals', text: 'DOG' });
+      await seedLiveWord(db, { id: 'animals-cat', categoryId: 'animals', text: 'CAT' });
+      const changesetId = await openDraftFor(db, makeSession());
+
+      const effective = await effectiveWords(db, changesetId, 'animals');
+
+      expect(effective.map((w) => w.id)).toEqual(['animals-cat', 'animals-dog']);
+    });
+
+    it('a create patch (entityId not live) appears in the effective view', async () => {
+      const db = await createTestDb();
+      await seedLiveCategory(db, { id: 'animals' });
+      const changesetId = await openDraftFor(db, makeSession());
+      await upsertPatch(db, changesetId, 'word', 'animals-dog', {
+        id: 'animals-dog',
+        categoryId: 'animals',
+        text: 'DOG',
+        hint: '',
+        difficulty: 'easy',
+        enabled: true,
+      });
+
+      const effective = await effectiveWords(db, changesetId, 'animals');
+
+      expect(effective).toHaveLength(1);
+      expect(effective[0]).toMatchObject({ id: 'animals-dog', text: 'DOG' });
+    });
+
+    it('an edit patch overrides the live word row fields', async () => {
+      const db = await createTestDb();
+      await seedLiveCategory(db, { id: 'animals' });
+      await seedLiveWord(db, { id: 'animals-dog', categoryId: 'animals', text: 'DOG' });
+      const changesetId = await openDraftFor(db, makeSession());
+      await upsertPatch(db, changesetId, 'word', 'animals-dog', {
+        id: 'animals-dog',
+        categoryId: 'animals',
+        text: 'PUPPY',
+        hint: 'Baby dog',
+        difficulty: 'medium',
+        enabled: true,
+      });
+
+      const effective = await effectiveWords(db, changesetId, 'animals');
+
+      expect(effective).toHaveLength(1);
+      expect(effective[0]).toMatchObject({ text: 'PUPPY', hint: 'Baby dog', difficulty: 'medium' });
+    });
+
+    it('a `{deleted:true}` patch hides the live word row entirely', async () => {
+      const db = await createTestDb();
+      await seedLiveCategory(db, { id: 'animals' });
+      await seedLiveWord(db, { id: 'animals-dog', categoryId: 'animals', text: 'DOG' });
+      await seedLiveWord(db, { id: 'animals-cat', categoryId: 'animals', text: 'CAT' });
+      const changesetId = await openDraftFor(db, makeSession());
+      await upsertPatch(db, changesetId, 'word', 'animals-dog', { deleted: true });
+
+      const effective = await effectiveWords(db, changesetId, 'animals');
+
+      expect(effective.map((w) => w.id)).toEqual(['animals-cat']);
+    });
+
+    it('never leaks another category\'s live words or patches (cross-category isolation)', async () => {
+      const db = await createTestDb();
+      await seedLiveCategory(db, { id: 'animals' });
+      await seedLiveCategory(db, { id: 'sports', sortOrder: 1 });
+      await seedLiveWord(db, { id: 'animals-dog', categoryId: 'animals', text: 'DOG' });
+      await seedLiveWord(db, { id: 'sports-ball', categoryId: 'sports', text: 'BALL' });
+      const changesetId = await openDraftFor(db, makeSession());
+      // A word patch belonging to a DIFFERENT category, in the SAME changeset.
+      await upsertPatch(db, changesetId, 'word', 'sports-bat', {
+        id: 'sports-bat',
+        categoryId: 'sports',
+        text: 'BAT',
+        hint: '',
+        difficulty: 'easy',
+        enabled: true,
+      });
+
+      const effectiveAnimals = await effectiveWords(db, changesetId, 'animals');
+      const effectiveSports = await effectiveWords(db, changesetId, 'sports');
+
+      expect(effectiveAnimals.map((w) => w.id)).toEqual(['animals-dog']);
+      // Code-point order: 'sports-ball' < 'sports-bat' ('l' < 't').
+      expect(effectiveSports.map((w) => w.id)).toEqual(['sports-ball', 'sports-bat']);
+    });
+
+    it('patches from a different changeset are never applied', async () => {
+      const db = await createTestDb();
+      await seedLiveCategory(db, { id: 'animals' });
+      const changesetIdA = await openDraftFor(db, makeSession({ email: 'a@example.com' }));
+      const changesetIdB = await openDraftFor(db, makeSession({ email: 'b@example.com' }));
+      await upsertPatch(db, changesetIdA, 'word', 'animals-dog', {
+        id: 'animals-dog',
+        categoryId: 'animals',
+        text: 'DOG',
+        hint: '',
+        difficulty: 'easy',
+        enabled: true,
+      });
+
+      const effectiveB = await effectiveWords(db, changesetIdB, 'animals');
+
+      expect(effectiveB).toHaveLength(0);
     });
   });
 });
