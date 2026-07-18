@@ -4,7 +4,7 @@ import type { NextConfig } from 'next';
 // package must be listed here so Next.js transpiles it. Extend this array
 // as D2/D3 pull in more workspace packages.
 const nextConfig: NextConfig = {
-  transpilePackages: ['@wordfall/content-schema'],
+  transpilePackages: ['@wordfall/content-schema', '@wordfall/tooling'],
 };
 
 export default nextConfig;

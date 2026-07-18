@@ -15,7 +15,8 @@
     "react-dom": "19.2.7",
     "drizzle-orm": "0.45.2",
     "postgres": "3.4.9",
-    "@wordfall/content-schema": "workspace:*"
+    "@wordfall/content-schema": "workspace:*",
+    "@wordfall/tooling": "workspace:*"
   },
   "devDependencies": {
     "@wordfall/config": "workspace:*",

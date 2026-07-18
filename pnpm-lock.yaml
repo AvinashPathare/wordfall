@@ -29,6 +29,9 @@ importers:
       '@wordfall/content-schema':
         specifier: workspace:*
         version: link:../../packages/content-schema
+      '@wordfall/tooling':
+        specifier: workspace:*
+        version: link:../../tooling
       drizzle-orm:
         specifier: 0.45.2
         version: 0.45.2(@electric-sql/pglite@0.5.4)(postgres@3.4.9)
