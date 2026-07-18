@@ -12,7 +12,12 @@
     "lint": "eslint .",
     "test": "vitest run"
   },
+  "dependencies": {
+    "@wordfall/content-schema": "workspace:*",
+    "idb-keyval": "^6.3.0"
+  },
   "devDependencies": {
-    "@wordfall/config": "workspace:*"
+    "@wordfall/config": "workspace:*",
+    "fake-indexeddb": "^6.2.5"
   }
 }
