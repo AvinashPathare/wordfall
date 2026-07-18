@@ -17,10 +17,27 @@ export const categorySchema = z.object({
   locale: z.string().default('en'),
 });
 
+/**
+ * A word's `text` must already be in normalized-whitespace form — no
+ * leading/trailing whitespace, no doubled internal spaces — so it round-trips
+ * through game-core's `normalizeWord` (which trims first) without collapsing
+ * below the 2-char minimum (mirrors B1's rules; see final-review-findings #3).
+ */
+function isNormalizedWhitespace(text: string): boolean {
+  return text === text.trim().replace(/\s+/g, ' ');
+}
+
 export const wordSchema = z.object({
   id: z.string().min(1),
   categoryId: z.string().min(1),
-  text: z.string().min(2).max(24).regex(WORD_TEXT_RE),
+  text: z
+    .string()
+    .min(2)
+    .max(24)
+    .regex(WORD_TEXT_RE)
+    .refine(isNormalizedWhitespace, {
+      message: 'word text must not have leading/trailing whitespace or doubled internal spaces',
+    }),
   hint: z.string().max(120).default(''),
   difficulty: z.enum(['easy', 'medium', 'hard']).default('easy'),
   enabled: z.boolean(),

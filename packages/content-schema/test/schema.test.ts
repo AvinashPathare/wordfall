@@ -92,6 +92,32 @@ describe('parseSnapshot', () => {
   });
 });
 
+describe('word text whitespace normalization', () => {
+  it('rejects trailing whitespace ("A ")', () => {
+    const trailing = clone(valid) as any;
+    trailing.words[0].text = 'A ';
+    expect(parseSnapshot(trailing)).toBeNull();
+  });
+
+  it('rejects doubled internal spaces ("B  C")', () => {
+    const doubled = clone(valid) as any;
+    doubled.words[0].text = 'B  C';
+    expect(parseSnapshot(doubled)).toBeNull();
+  });
+
+  it('rejects leading whitespace (" DOG")', () => {
+    const leading = clone(valid) as any;
+    leading.words[0].text = ' DOG';
+    expect(parseSnapshot(leading)).toBeNull();
+  });
+
+  it('still accepts a single-space-separated word ("STAR WARS")', () => {
+    const singleSpace = clone(valid) as any;
+    singleSpace.words[0].text = 'STAR WARS';
+    expect(parseSnapshot(singleSpace)).not.toBeNull();
+  });
+});
+
 describe('fixtures self-check', () => {
   it('valid.json words all match WORD_TEXT_RE', () => {
     const words = (valid as any).words as Array<{ text: string }>;
