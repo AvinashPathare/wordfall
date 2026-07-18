@@ -1,35 +1,6 @@
 import type { Category, ContentSnapshot, Word } from '@wordfall/content-schema';
-
-/**
- * Outcome of a `ContentRepository.sync()` call (§3.3). `updated` and
- * `not-modified` are the two "sync actually talked to the network and
- * something/nothing changed" outcomes; `failed` covers every way that can go
- * wrong (`network`: request never completed; `schema`: response body didn't
- * validate against `parseSnapshot`; `http`: non-2xx status). `latencyMs` is
- * always present so callers can report sync timing regardless of outcome.
- */
-export type SyncResult =
-  | { result: 'updated'; fromVersion: number; toVersion: number; latencyMs: number }
-  | { result: 'not-modified'; latencyMs: number }
-  | { result: 'failed'; reason: 'network' | 'schema' | 'http'; latencyMs: number };
-
-/**
- * Read/sync surface every client screen depends on (§3.3). Implementations:
- * `SeedContentRepository` (this file — offline-only, backed by the bundled
- * build-time seed, D8) and `ApiContentRepository` (Task C4 — the production
- * sync engine, which falls back to a seed of this same shape when nothing is
- * persisted yet).
- */
-export interface ContentRepository {
-  /** Never rejects: persisted snapshot when one exists, otherwise the seed. */
-  getSnapshot(): Promise<ContentSnapshot>;
-  /** Enabled only, sorted by `order`; categories with zero enabled words filtered (F-CAT-02/04). */
-  getCategories(): Promise<Category[]>;
-  /** Enabled only. */
-  getWords(categoryId: string): Promise<Word[]>;
-  /** Never rejects, never blocks play (F-SYNC-03). */
-  sync(): Promise<SyncResult>;
-}
+import { selectEnabledCategories, selectEnabledWords } from './content-filters';
+import type { ContentRepository, SyncResult } from './types';
 
 /**
  * `ContentRepository` backed entirely by a bundled seed snapshot (D8) — no
@@ -49,14 +20,11 @@ export class SeedContentRepository implements ContentRepository {
   }
 
   async getCategories(): Promise<Category[]> {
-    return this.seed.categories
-      .filter((category) => category.enabled)
-      .filter((category) => this.seed.words.some((word) => word.categoryId === category.id && word.enabled))
-      .sort((a, b) => a.order - b.order);
+    return selectEnabledCategories(this.seed);
   }
 
   async getWords(categoryId: string): Promise<Word[]> {
-    return this.seed.words.filter((word) => word.categoryId === categoryId && word.enabled);
+    return selectEnabledWords(this.seed, categoryId);
   }
 
   async sync(): Promise<SyncResult> {
