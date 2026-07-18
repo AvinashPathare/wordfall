@@ -24,7 +24,10 @@ async function signOutAction(): Promise<void> {
  */
 export default async function CmsLayout({ children }: { children: ReactNode }) {
   const session = await getSession();
-  if (!session) {
+  // `!session.sso` mirrors `guards.ts`'s `requireSession` — a session that
+  // exists but wasn't SSO-issued (e.g. a stale dev-login cookie replayed
+  // after `AUTH_DEV_LOGIN` flips off) is "not authenticated" here too.
+  if (!session || !session.sso) {
     redirect('/login');
   }
 

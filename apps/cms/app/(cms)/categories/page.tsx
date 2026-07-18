@@ -1,12 +1,76 @@
+import { redirect } from 'next/navigation';
+import { categories as categoriesTable } from '../../../drizzle/schema';
+import { effectiveCategories, findOpenDraftFor, listPatches, sortCategoryRows } from '../../../src/server/changesets';
+import { getDefaultDb } from '../../../src/server/default-db';
+import { getSession } from '../../../src/server/session';
+import { CategoriesBoard } from './categories-board';
+import type { CategoryViewRow } from './types';
+
 /**
- * Placeholder editor destination (plan Task E1: "so E2E has an editor
- * destination") — E2 replaces this with the real categories CRUD screen.
+ * The real category editor screen (plan Task E2). Every read here goes
+ * through the changeset overlay (`effectiveCategories`) — this page never
+ * queries `categories` for anything but classifying each effective row's
+ * draft status and listing pending deletions, and it never WRITES
+ * `categories` at all; every mutation is a `src/server/actions/categories.ts`
+ * Server Action, each of which patches `changeset_items` exclusively (plan
+ * Global Constraint: "Tables = last-published state ONLY").
+ *
+ * Deliberately reads the session's draft via `findOpenDraftFor` (a read),
+ * not `openDraftFor` (which creates one) — merely VIEWING this page must
+ * never write a `changesets` row. The first actual edit (`createCategory`
+ * et al., all of which call `openDraftFor`) is what lazily opens the draft.
+ *
+ * The dev-login-only `<script>` at the bottom re-serves `liveRows` (already
+ * fetched above) verbatim so `e2e/categories.spec.ts` can assert the
+ * patches-not-tables invariant — the live `categories` table is untouched by
+ * editing — by reading it straight out of the DOM. Deliberately NOT a
+ * separate `/api/debug/...` route hitting `getDefaultDb()` a second time:
+ * that reproducibly `ECONNRESET`s the E2E harness's single-connection
+ * PGlite-socket DB server (confirmed while building this — a brand-new
+ * Next.js route entry gets its own module graph, hence its own independent
+ * `default-db.ts` singleton and thus a second live connection, even though
+ * the source imports the very same module). Reusing THIS render's own
+ * already-successful query sidesteps that risk entirely.
  */
-export default function CategoriesPage() {
+export default async function CategoriesPage() {
+  const session = await getSession();
+  if (!session) {
+    redirect('/login');
+  }
+
+  const db = getDefaultDb();
+  const [liveRows, changesetId] = await Promise.all([db.select().from(categoriesTable), findOpenDraftFor(db, session)]);
+
+  const patches = changesetId ? await listPatches(db, changesetId) : [];
+  const patchByEntityId = new Map(
+    patches.filter((patch) => patch.entity === 'category').map((patch) => [patch.entityId, patch.patch]),
+  );
+  const liveIds = new Set(liveRows.map((row) => row.id));
+
+  const effective = changesetId ? await effectiveCategories(db, changesetId) : sortCategoryRows(liveRows);
+  const rows: CategoryViewRow[] = effective.map((category) => {
+    const patch = patchByEntityId.get(category.id);
+    const status: CategoryViewRow['status'] = patch ? (liveIds.has(category.id) ? 'edited' : 'new') : 'unchanged';
+    return { ...category, status };
+  });
+
+  const pendingDeletions = liveRows.filter((row) => {
+    const patch = patchByEntityId.get(row.id);
+    return patch !== undefined && (patch as { deleted?: unknown }).deleted === true;
+  });
+
+  const devLoginActive = process.env.AUTH_DEV_LOGIN === '1' && process.env.NODE_ENV !== 'production';
+
   return (
-    <div>
-      <h1>Categories</h1>
-      <p>Categories — coming in E2.</p>
-    </div>
+    <>
+      <CategoriesBoard categories={rows} pendingDeletions={pendingDeletions} />
+      {devLoginActive ? (
+        <script
+          type="application/json"
+          id="e2e-live-categories"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(liveRows) }}
+        />
+      ) : null}
+    </>
   );
 }

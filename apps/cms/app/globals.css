@@ -20,14 +20,24 @@ body {
 body {
   background: var(--wf-color-night);
   color: var(--wf-color-ink);
-  font-family: var(--wf-font-inter-family), system-ui, sans-serif;
+  /* `--wf-font-body`/`--wf-font-display` are `next/font/google`'s generated
+   * variables (set on `<html>` in `app/layout.tsx`) — they resolve to the
+   * actual loaded Inter/Fredoka `@font-face`s. `--wf-font-inter-family`/
+   * `--wf-font-fredoka-family` (from `@wordfall/design-tokens`'s tokens.css)
+   * are bare family-name literals ("Inter"/"Fredoka") with no matching
+   * `@font-face` of their own, so they never render the actual typeface —
+   * kept only as the fallback names before the generic family, in case
+   * `next/font` ever fails to load.
+   */
+  font-family: var(--wf-font-body), var(--wf-font-inter-family), system-ui, sans-serif;
 }
 
 h1,
 h2,
 h3,
 h4 {
-  font-family: var(--wf-font-fredoka-family), var(--wf-font-inter-family), system-ui, sans-serif;
+  font-family: var(--wf-font-display), var(--wf-font-fredoka-family), var(--wf-font-body), var(--wf-font-inter-family),
+    system-ui, sans-serif;
   margin: 0;
 }
 
@@ -158,4 +168,235 @@ select {
   text-align: left;
   padding: 0.6rem 0.75rem;
   border-bottom: 1px solid color-mix(in srgb, var(--wf-color-ink) 12%, transparent);
+}
+
+/* E2: category editor (app/(cms)/categories). Every color here is a design
+ * token or a `color-mix()` of one — the only raw hex colors on this screen
+ * are the category `color` values themselves, which are content (payload
+ * data an editor picks per category), never app styling, so the
+ * "content is config, not code" lint rule (scoped to `src/**`) never sees
+ * them: they only ever reach a DOM `style` attribute from `.tsx` files
+ * outside `src/`.
+ */
+.wf-categories-board {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  max-width: 48rem;
+}
+
+.wf-categories-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.wf-category-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.wf-category-card {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  background: var(--wf-color-panel);
+  border-radius: 10px;
+  padding: 0.75rem 1rem;
+  flex-wrap: wrap;
+}
+
+.wf-category-card-editing {
+  align-items: stretch;
+  flex-direction: column;
+}
+
+.wf-category-card-deleted {
+  opacity: 0.55;
+}
+
+.wf-category-card-deleted .wf-category-name {
+  text-decoration: line-through;
+}
+
+.wf-drag-handle {
+  background: transparent;
+  border: none;
+  color: var(--wf-color-ink);
+  opacity: 0.6;
+  font-size: 1.1rem;
+  padding: 0.2rem 0.4rem;
+  cursor: grab;
+  touch-action: none;
+}
+
+.wf-drag-handle:hover {
+  opacity: 1;
+}
+
+.wf-swatch {
+  display: inline-block;
+  width: 1.1rem;
+  height: 1.1rem;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--wf-color-ink) 30%, transparent);
+  flex: none;
+}
+
+.wf-category-emoji {
+  font-size: 1.3rem;
+  line-height: 1;
+}
+
+.wf-category-name {
+  font-weight: 600;
+  flex: 1;
+  min-width: 6rem;
+}
+
+.wf-category-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.wf-category-actions form {
+  display: contents;
+}
+
+.wf-badge {
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.wf-badge-new {
+  background: color-mix(in srgb, var(--wf-color-gold) 25%, transparent);
+  color: var(--wf-color-gold);
+}
+
+.wf-badge-edited {
+  background: color-mix(in srgb, var(--wf-color-correct) 25%, transparent);
+  color: var(--wf-color-correct);
+}
+
+.wf-badge-deleted {
+  background: color-mix(in srgb, var(--wf-color-wrong) 25%, transparent);
+  color: var(--wf-color-wrong);
+}
+
+.wf-badge-disabled {
+  background: color-mix(in srgb, var(--wf-color-ink) 18%, transparent);
+  color: var(--wf-color-ink);
+  opacity: 0.75;
+}
+
+.wf-button-danger {
+  border-color: color-mix(in srgb, var(--wf-color-wrong) 50%, transparent);
+  color: var(--wf-color-wrong);
+}
+
+.wf-empty {
+  opacity: 0.7;
+  font-size: 0.9rem;
+}
+
+.wf-pending-deletions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.wf-pending-deletions h2 {
+  font-size: 1rem;
+  opacity: 0.85;
+}
+
+.wf-category-list-readonly .wf-category-card {
+  cursor: default;
+}
+
+.wf-category-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  max-width: 26rem;
+  margin: 0;
+}
+
+.wf-field-inline label {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 1rem;
+}
+
+.wf-color-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.wf-color-row input[type='color'] {
+  width: 2.5rem;
+  height: 2.5rem;
+  padding: 0.15rem;
+  border-radius: 6px;
+}
+
+.wf-color-row input:not([type='color']) {
+  flex: 1;
+}
+
+.wf-contrast-meter {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.85rem;
+  margin: 0.35rem 0;
+}
+
+.wf-contrast-pass {
+  color: var(--wf-color-correct);
+}
+
+.wf-contrast-fail {
+  color: var(--wf-color-wrong);
+}
+
+.wf-emoji-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(2.25rem, 1fr));
+  gap: 0.25rem;
+  max-height: 10rem;
+  overflow-y: auto;
+  background: var(--wf-color-night);
+  border: 1px solid color-mix(in srgb, var(--wf-color-ink) 20%, transparent);
+  border-radius: 8px;
+  padding: 0.5rem;
+}
+
+.wf-emoji-button {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  font-size: 1.2rem;
+  line-height: 1;
+  padding: 0.3rem;
+}
+
+.wf-emoji-button:hover {
+  background: color-mix(in srgb, var(--wf-color-ink) 12%, transparent);
+}
+
+.wf-emoji-button-selected {
+  border-color: var(--wf-color-gold);
+  background: color-mix(in srgb, var(--wf-color-gold) 20%, transparent);
 }
