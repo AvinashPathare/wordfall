@@ -61,7 +61,7 @@ export interface GenerateSeedOptions {
  */
 export async function generateSeed(options: GenerateSeedOptions): Promise<ContentSnapshot> {
   const { baseUrl, fetchFn, outputPath = DEFAULT_OUTPUT_PATH } = options;
-  const url = `${baseUrl}${CONTENT_PATH}`;
+  const url = `${baseUrl.replace(/\/+$/, '')}${CONTENT_PATH}`;
 
   let response: Response;
   try {

@@ -1,13 +1,5 @@
 'use strict';
-
-// ESLint config for tooling package.
-// Only lints .js/.cjs/.mjs files (not .ts files, which are checked by tsc).
-module.exports = [
-  {
-    files: ['**/*.{cjs,mjs,js}'],
-    languageOptions: {
-      ecmaVersion: 'latest',
-      sourceType: 'module',
-    },
-  },
-];
+const { createConfig } = require('@wordfall/config/eslint.cjs');
+// No src/ dir here, so no boundary denyGroups — the factory still brings
+// global ignores + the TypeScript parser so .ts tooling files are linted.
+module.exports = createConfig();

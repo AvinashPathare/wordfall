@@ -50,6 +50,18 @@ describe('generateSeed', () => {
     expect(requestedUrls).toEqual(['https://content.example.com/v1/content']);
   });
 
+  it('joins baseUrl and CONTENT_PATH without a double slash when baseUrl has a trailing slash', async () => {
+    const requestedUrls: string[] = [];
+    const fetchFn: typeof fetch = async (input) => {
+      requestedUrls.push(String(input));
+      return new Response(JSON.stringify(validPayload), { status: 200 });
+    };
+
+    await generateSeed({ baseUrl: 'https://content.example.com/', fetchFn, outputPath });
+
+    expect(requestedUrls).toEqual(['https://content.example.com/v1/content']);
+  });
+
   it('when parseSnapshot rejects the body (schema-invalid), throws and writes nothing', async () => {
     const fetchFn: typeof fetch = async () => new Response(JSON.stringify({ not: 'a valid snapshot' }), { status: 200 });
 
