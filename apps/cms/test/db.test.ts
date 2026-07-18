@@ -60,15 +60,31 @@ describe('drizzle schema + PGlite migrations', () => {
   it('rejects a word whose categoryId has no category row', async () => {
     const db = await createTestDb();
 
-    await expect(
-      db.insert(words).values({
+    let caught: unknown;
+    try {
+      await db.insert(words).values({
         id: 'orphan',
         categoryId: 'does-not-exist',
         text: 'ORPHAN',
         hint: '',
         difficulty: 'easy',
         enabled: true,
-      }),
-    ).rejects.toThrow();
+      });
+    } catch (error) {
+      caught = error;
+    }
+
+    // drizzle wraps the driver error in a `DrizzleQueryError` whose
+    // `.message` is just "Failed query: ...", so a bare `.toThrow()` would
+    // also pass for an unrelated failure (wrong column, type mismatch,
+    // etc). PGlite surfaces the real Postgres error under `.cause`; assert
+    // the specific foreign_key_violation code (and the exact constraint)
+    // there so this test only passes for the FK violation it names.
+    expect(caught).toBeInstanceOf(Error);
+    const pgError = (caught as { cause?: unknown }).cause;
+    expect(pgError).toMatchObject({
+      code: '23503', // foreign_key_violation
+      constraint: 'words_category_id_categories_id_fk',
+    });
   });
 });
