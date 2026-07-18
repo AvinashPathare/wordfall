@@ -68,38 +68,24 @@ Neon console's table browser or `psql`.
 
 `GET /v1/content` 404s until at least one row exists in `publishes` — the
 route only ever serves the latest immutable row. Workstream E's CMS UI (which
-would normally drive this) doesn't exist yet, so for CP1 seed content and
-trigger one publish with a short one-off script run locally against the
-staging `DATABASE_URL` (do not commit this script; it's illustrative only —
-adjust the category/word fixture to taste):
+would normally drive this) doesn't exist yet, so for CP1 a checked-in script
+(`apps/cms/scripts/seed-publish.ts`) seeds one minimal enabled starter
+category+word — only when `categories` is empty; an editor's real content, or
+a prior run of this same script, is left untouched — and publishes it through
+the real `publishChangeset` path (§3.5 / D3), exactly the same call an
+editor's publish flow makes:
 
-```ts
-// one-off, run locally: DATABASE_URL="<staging>" pnpm exec tsx -e "$(cat script.ts)"
-import postgres from 'postgres';
-import { createDb } from './apps/cms/src/server/db';
-import { categories, changesets, words } from './apps/cms/drizzle/schema';
-import { publishChangeset } from './apps/cms/src/server/publish';
-
-const sql = postgres(process.env.DATABASE_URL!);
-const db = createDb(sql);
-
-await db.insert(categories).values({
-  id: 'animals', name: 'Animals', slug: 'animals', emoji: '🐶',
-  color: '#20132B', sortOrder: 0, enabled: true, locale: 'en',
-});
-await db.insert(words).values({
-  id: 'dog', categoryId: 'animals', text: 'DOG', hint: 'A loyal pet',
-  difficulty: 'easy', enabled: true,
-});
-const [changeset] = await db.insert(changesets).values({ author: 'staging-seed@wordfall' }).returning();
-
-const session = { userId: 'staging-seed', email: 'staging-seed@wordfall', role: 'publisher' as const, sso: true };
-const result = await publishChangeset(db, session, changeset!.id, {
-  purge: async () => {}, // no CDN yet at this point in the runbook — §5 wires Cloudflare after this step
-});
-console.log('published', result);
-await sql.end();
+```sh
+DATABASE_URL="<staging connection string>" pnpm --filter @wordfall/cms exec tsx scripts/seed-publish.ts
 ```
+
+Idempotent seeding, non-idempotent publishing: re-running this script never
+duplicates the seed category/word rows, but it DOES create a new `publishes`
+row/contentVersion every time it runs (the same thing re-running an editor's
+publish action would do) — CP1 only needs "at least one publish exists," not
+"exactly one, ever." The script calls `seedPublish` with a no-op `purge` —
+there is no CDN purge client wired at this point in the runbook (see the CDN
+purge note in §5).
 
 Confirm `GET https://<staging-host>/v1/content` now returns `200` with an
 `ETag` and the seeded snapshot.
