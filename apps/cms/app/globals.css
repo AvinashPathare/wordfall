@@ -545,3 +545,117 @@ select {
 .wf-import-errors table {
   width: 100%;
 }
+
+/* E6: review/publish flow (app/(cms)/review). Findings use the same
+ * red/amber split as everywhere else content-severity is shown: `block`
+ * borrows `--wf-color-wrong` (the same token `.wf-error` already uses),
+ * `warn` borrows `--wf-color-gold` (an amber/gold hue, not the same
+ * semantic use as `.wf-button`'s gold background, but the same token — this
+ * screen has no dedicated "warning" token of its own to invent, and the
+ * plan's token list is frozen).
+ */
+.wf-submit-review {
+  margin-bottom: 1.5rem;
+}
+
+.wf-review-queue-page {
+  max-width: 48rem;
+}
+
+.wf-review-queue {
+  list-style: none;
+  margin: 1rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.wf-review-queue-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem 1.25rem;
+  margin: 0;
+}
+
+.wf-review-queue-count {
+  opacity: 0.7;
+  font-size: 0.85rem;
+}
+
+.wf-review-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  max-width: 56rem;
+}
+
+.wf-review-meta {
+  opacity: 0.8;
+}
+
+.wf-review-findings ul {
+  list-style: none;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.wf-finding {
+  border-left: 3px solid transparent;
+  padding: 0.4rem 0.75rem;
+  font-size: 0.9rem;
+}
+
+.wf-finding-block {
+  border-left-color: var(--wf-color-wrong);
+  color: var(--wf-color-wrong);
+}
+
+.wf-finding-warn {
+  border-left-color: var(--wf-color-gold);
+  color: var(--wf-color-gold);
+}
+
+.wf-review-warn-count {
+  color: var(--wf-color-gold);
+  font-size: 0.85rem;
+  margin: 0.5rem 0 0;
+}
+
+.wf-review-diff {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.wf-diff-entity {
+  margin: 0;
+  padding: 1rem 1.25rem;
+}
+
+.wf-diff-entity h3 {
+  font-size: 1rem;
+  margin-bottom: 0.5rem;
+}
+
+.wf-diff-new h3 {
+  color: var(--wf-color-correct);
+}
+
+.wf-diff-deleted h3 {
+  color: var(--wf-color-wrong);
+}
+
+.wf-diff-changed h3 {
+  color: var(--wf-color-gold);
+}
+
+.wf-review-actions {
+  display: flex;
+  gap: 0.75rem;
+}

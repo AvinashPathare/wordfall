@@ -1,10 +1,14 @@
 import { createHash } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
+import { applyChangesetPatches } from '../src/server/apply-patches';
+import { openDraftFor, upsertPatches } from '../src/server/changesets';
+import type { PatchEntry } from '../src/server/changesets';
 import { auditLog, categories, changesets, publishes, words } from '../drizzle/schema';
 import type { Db } from '../src/server/db';
 import { MaterializeError } from '../src/server/materialize';
 import { publishChangeset, rollbackTo } from '../src/server/publish';
+import type { PublishDeps } from '../src/server/publish';
 import type { Session } from '../src/server/session';
 import { createTestDb } from './helpers/pglite';
 
@@ -462,5 +466,104 @@ describe('rollbackTo', () => {
     expect(result.contentVersion).toBe(3);
     expect(await db.select().from(publishes)).toHaveLength(3);
     expect(purged).toEqual(['/v1/content']);
+  });
+});
+
+describe('PublishDeps.applyPatches (E6 integration)', () => {
+  /** A draft changeset whose patches create a category and a word — with NO pre-existing live rows, so the published content can only have come from applying these patches. */
+  async function seedChangesetWithPatches(db: Db, author = 'editor@example.com'): Promise<number> {
+    const session: Session = { userId: 'user-1', email: author, role: 'editor', sso: true };
+    const changesetId = await openDraftFor(db, session);
+    const entries: PatchEntry[] = [
+      {
+        entity: 'category',
+        entityId: 'animals',
+        patch: {
+          id: 'animals',
+          name: 'Animals',
+          slug: 'animals',
+          emoji: '🐶',
+          color: '#20132B',
+          sortOrder: 0,
+          enabled: true,
+          locale: 'en',
+        },
+      },
+      {
+        entity: 'word',
+        entityId: 'dog',
+        patch: {
+          id: 'dog',
+          categoryId: 'animals',
+          text: 'DOG',
+          hint: 'Patched hint, not any pre-patch table state',
+          difficulty: 'easy',
+          enabled: true,
+        },
+      },
+    ];
+    await upsertPatches(db, changesetId, entries);
+    return changesetId;
+  }
+
+  it("applies the changeset's patches before materialize: both the live tables and the published snapshot reflect the patch content", async () => {
+    const db = await createTestDb();
+    const changesetId = await seedChangesetWithPatches(db);
+    const { purge, purged } = makePurge();
+
+    const result = await publishChangeset(db, makeSession(), changesetId, {
+      purge,
+      applyPatches: applyChangesetPatches,
+      now: () => new Date('2026-07-18T10:00:00.000Z'),
+    });
+
+    expect(result.contentVersion).toBe(1);
+    expect(purged).toEqual(['/v1/content']);
+
+    // The live tables were actually written — applyChangesetPatches ran for real.
+    const categoryRows = await db.select().from(categories);
+    expect(categoryRows).toHaveLength(1);
+    expect(categoryRows[0]).toMatchObject({ id: 'animals', name: 'Animals' });
+    const wordRows = await db.select().from(words);
+    expect(wordRows).toHaveLength(1);
+    expect(wordRows[0]).toMatchObject({ id: 'dog', hint: 'Patched hint, not any pre-patch table state' });
+
+    // The published payload embeds that same patched content.
+    const [row] = await db.select().from(publishes).where(eq(publishes.contentVersion, result.contentVersion));
+    const payload = row!.payload as { words: Array<{ id: string; hint: string }> };
+    expect(payload.words).toEqual([
+      expect.objectContaining({ id: 'dog', hint: 'Patched hint, not any pre-patch table state' }),
+    ]);
+
+    const [changeset] = await db.select().from(changesets).where(eq(changesets.id, changesetId));
+    expect(changeset?.status).toBe('published');
+  });
+
+  it('proves ONE transaction: a forced failure AFTER applyPatches has really written categories/words rolls back BOTH those writes and everything that would follow (publishes row, changeset status, audit row) — nothing persists, no purge fires', async () => {
+    const db = await createTestDb();
+    const changesetId = await seedChangesetWithPatches(db);
+    const { purge, purged } = makePurge();
+
+    const throwingApplyPatches: NonNullable<PublishDeps['applyPatches']> = async (tx, id) => {
+      // The REAL patch application — not a stub — so a survivor here would
+      // prove this ISN'T one transaction, not just that the publishes insert
+      // never ran.
+      await applyChangesetPatches(tx, id);
+      throw new Error('forced failure after real patch application');
+    };
+
+    await expect(
+      publishChangeset(db, makeSession(), changesetId, { purge, applyPatches: throwingApplyPatches }),
+    ).rejects.toThrow('forced failure after real patch application');
+
+    // Nothing from applyChangesetPatches survived the rollback...
+    expect(await db.select().from(categories)).toHaveLength(0);
+    expect(await db.select().from(words)).toHaveLength(0);
+    // ...nor did anything downstream of it in the same transaction.
+    expect(await db.select().from(publishes)).toHaveLength(0);
+    expect(await db.select().from(auditLog)).toHaveLength(0);
+    expect(purged).toEqual([]);
+    const [changeset] = await db.select().from(changesets).where(eq(changesets.id, changesetId));
+    expect(changeset?.status).toBe('draft');
   });
 });

@@ -313,4 +313,38 @@ describe('overrideProfanity', () => {
       expect.objectContaining({ rule: 'profanity', severity: 'warn' }),
     ]);
   });
+
+  it('folded from E5 review — cross-changeset isolation: an override recorded in changeset A must NOT downgrade the same entityId\'s profanity finding in changeset B', async () => {
+    const db = await createTestDb();
+    const sessionA = makeSession({ email: 'a@example.com' });
+    const sessionB = makeSession({ email: 'b@example.com' });
+
+    const changesetA = await openDraftFor(db, sessionA);
+    const changesetB = await openDraftFor(db, sessionB);
+
+    // Two independent drafts (different authors, different changesets) each
+    // patch a category with the SAME entityId — plausible whenever two
+    // editors each open their own draft against the same not-yet-published
+    // category id. `overrideAuditEntityKey` (validate-changeset.ts) encodes
+    // the changesetId INTO the audit entity key specifically so an override
+    // in one never leaks into the other; this test is the regression proof
+    // that encoding actually holds, not just documented.
+    const sharedCategory = (): PatchEntry => categoryPatch('shared', { name: 'such an ass move' });
+    await upsertPatches(db, changesetA, [sharedCategory(), ...cleanWordPatches('shared', 10)]);
+    await upsertPatches(db, changesetB, [sharedCategory(), ...cleanWordPatches('shared', 10)]);
+
+    const overrideResult = await overrideProfanity(db, sessionA, changesetA, 'shared', 'Reviewed in changeset A only.');
+    expect(overrideResult).toEqual({ ok: true });
+
+    const findingsA = await validateChangeset(db, changesetA);
+    expect(findingsFor(findingsA, 'shared')).toEqual([
+      expect.objectContaining({ rule: 'profanity', severity: 'warn' }),
+    ]);
+
+    // The SAME entityId, in the OTHER changeset, is untouched by A's override.
+    const findingsB = await validateChangeset(db, changesetB);
+    expect(findingsFor(findingsB, 'shared')).toEqual([
+      expect.objectContaining({ rule: 'profanity', severity: 'block' }),
+    ]);
+  });
 });

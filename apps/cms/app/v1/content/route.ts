@@ -1,8 +1,7 @@
 import { desc } from 'drizzle-orm';
-import postgres from 'postgres';
 import { publishes } from '../../../drizzle/schema';
-import { createDb } from '../../../src/server/db';
 import type { Db } from '../../../src/server/db';
+import { getDefaultDb } from '../../../src/server/default-db';
 import { etagFor } from '../../../src/server/publish';
 
 /**
@@ -12,8 +11,18 @@ import { etagFor } from '../../../src/server/publish';
  * sha'd at publish time), with `ETag`/`Cache-Control`/304 semantics.
  *
  * `createHandler(db)` is the seam tests use to inject a PGlite-backed `Db`
- * (see test/content-route.test.ts); `GET` below is the real route wired to
- * `defaultDb`.
+ * (see test/content-route.test.ts); `GET` below is the real route.
+ *
+ * E6 (folded from E1 review): the exported `GET` now sources its default
+ * `db` from the shared, single-connection-safe `getDefaultDb()`
+ * (`src/server/default-db.ts`) instead of this file's own independent
+ * postgres-js client. `@electric-sql/pglite-socket`'s `PGLiteSocketServer`
+ * (the E2E harness's DB) is fundamentally single-connection — see
+ * `default-db.ts`'s own docstring for the full incident this fixes — so this
+ * route, and the two canary routes (`app/api/canary/publish/route.ts`,
+ * `app/api/canary/rollback/route.ts`), all now share that one client instead
+ * of each independently memoizing their own. `createHandler`'s factory seam
+ * is unchanged; only this file's DEFAULT wiring moved.
  */
 export function createHandler(db: Db) {
   return async function GET(request: Request): Promise<Response> {
@@ -47,38 +56,22 @@ export function createHandler(db: Db) {
 }
 
 /**
- * Builds the production `Db` from `DATABASE_URL` (a deployment-only env var
- * — see security constraints; never read anywhere else). Throws a named
- * `Error('DATABASE_URL is not set')` when the var is absent, rather than
- * silently handing back an unusable value — a bare `TypeError: Cannot read
- * properties of undefined (reading 'select')` at request time told an
- * operator nothing about *why*.
+ * Builds (or, after the first successful call, returns the already-built)
+ * production `Db` from `DATABASE_URL` — the shared `default-db.ts` client
+ * every other `DATABASE_URL`-backed server module now uses (see this file's
+ * module docstring). Throws a named `Error('DATABASE_URL is not set')` when
+ * the var is absent, rather than silently handing back an unusable value —
+ * a bare `TypeError: Cannot read properties of undefined (reading 'select')`
+ * at request time told an operator nothing about *why*.
  *
- * Exported so this failure mode is directly unit-testable (see
- * test/content-route.test.ts) without needing a real DATABASE_URL.
+ * Re-exported under its ORIGINAL name (`buildDefaultDb`, this file's own
+ * pre-E6 export) purely so `test/content-route.test.ts`'s existing
+ * "DATABASE_URL is not set" test — asserting this exact throw, by this exact
+ * name, unmodified by this migration — keeps passing: its behavior (build-
+ * or-throw a `Db`) is identical to the function it replaces, just now
+ * memoized in the shared module instead of a second, independent cache
+ * local to this file.
  */
-export function buildDefaultDb(): Db {
-  const url = process.env.DATABASE_URL;
-  if (!url) {
-    throw new Error('DATABASE_URL is not set');
-  }
-  return createDb(postgres(url));
-}
-
-/**
- * `defaultDb` itself is built lazily, on first request, not at module import
- * — importing this module (as every test does, via `createHandler`) must
- * never throw just because the test process has no `DATABASE_URL`. Only
- * calling `GET` for real (production, with no `DATABASE_URL` set) hits
- * `buildDefaultDb`'s throw. Memoized so a real deployment only opens one
- * postgres-js client, not one per request.
- */
-let cachedDefaultDb: Db | undefined;
-function getDefaultDb(): Db {
-  if (!cachedDefaultDb) {
-    cachedDefaultDb = buildDefaultDb();
-  }
-  return cachedDefaultDb;
-}
+export const buildDefaultDb = getDefaultDb;
 
 export const GET = (request: Request): Promise<Response> => createHandler(getDefaultDb())(request);

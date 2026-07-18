@@ -1,9 +1,8 @@
 import { desc } from 'drizzle-orm';
-import postgres from 'postgres';
 import { publishes } from '../../../../drizzle/schema';
 import { CANARY_SESSION, isAuthorized } from '../../../../src/server/canary-auth';
-import { createDb } from '../../../../src/server/db';
 import type { Db } from '../../../../src/server/db';
+import { getDefaultDb } from '../../../../src/server/default-db';
 import { rollbackTo } from '../../../../src/server/publish';
 import type { PurgeClient } from '../../../../src/server/publish';
 
@@ -46,6 +45,12 @@ import type { PurgeClient } from '../../../../src/server/publish';
  * pre-read and the transaction, never less. A missing/invalid JSON body (no
  * `ifLatestIs` integer) → `400`, checked after the token guard but before
  * any DB read.
+ *
+ * E6 (folded from E1 review): `POST`'s default `db` now comes from the
+ * shared `getDefaultDb()` (`src/server/default-db.ts`) instead of this
+ * file's own independent postgres-js client — see
+ * `app/v1/content/route.ts`'s module docstring for the full rationale.
+ * `createHandler`'s factory seam is unchanged.
  */
 
 /** Narrows an untrusted parsed JSON body down to its `ifLatestIs` field, or `undefined` if absent/wrong-typed. */
@@ -115,34 +120,11 @@ export function createHandler(db: Db, token: string, purge: PurgeClient) {
 }
 
 /**
- * Builds the production `Db` from `DATABASE_URL` — same pattern (and same
- * fail-loud rationale) as `app/v1/content/route.ts`'s `buildDefaultDb`.
- * Throws `Error('DATABASE_URL is not set')` instead of silently returning an
- * unusable value; exported for direct unit-testability.
- */
-export function buildDefaultDb(): Db {
-  const url = process.env.DATABASE_URL;
-  if (!url) {
-    throw new Error('DATABASE_URL is not set');
-  }
-  return createDb(postgres(url));
-}
-
-/**
  * No-op for now — see app/api/canary/publish/route.ts's `defaultPurge` for
  * the full rationale (CP1 owns the real Cloudflare purge client).
  * TODO(CP1): replace with the real Cloudflare purge client.
  */
 const defaultPurge: PurgeClient = async () => {};
-
-/** Lazily built (see `app/v1/content/route.ts`'s `getDefaultDb` for why) and memoized. */
-let cachedDefaultDb: Db | undefined;
-function getDefaultDb(): Db {
-  if (!cachedDefaultDb) {
-    cachedDefaultDb = buildDefaultDb();
-  }
-  return cachedDefaultDb;
-}
 
 const defaultToken = process.env.CANARY_TOKEN ?? '';
 

@@ -26,6 +26,31 @@ export interface PublishDeps {
   /** Injectable clock (tests only); defaults to `() => new Date()`. */
   now?: () => Date;
   /**
+   * E6: applies `changesetId`'s `changeset_items` patches to `categories`/
+   * `words` — called as the FIRST step inside `publishChangeset`'s
+   * transaction, before it reads table state for `materialize`, so the
+   * snapshot this publish produces reflects the patches, not the pre-patch
+   * tables. Optional and additive: the canary route
+   * (`app/api/canary/publish/route.ts`) and `scripts/seed-publish.ts` pass no
+   * `applyPatches` at all — they write `categories`/`words` directly
+   * themselves (the plan Global Constraint's other named exception to "only
+   * `publishChangeset` writes those tables") and republish current table
+   * state exactly as `publishChangeset` always has, so their behavior (and
+   * their existing tests) is completely unchanged by this field's addition.
+   * The real editor publish path (`src/server/actions/review.ts`'s
+   * `publish`) is the one caller that supplies it, always
+   * `applyChangesetPatches` (`./apply-patches.ts`).
+   *
+   * Deliberately a hook on `PublishDeps`, not a parameter `publishChangeset`
+   * always calls unconditionally: the status-flow decision of WHETHER a
+   * changeset's patches should be applied at all (only a clean, in_review
+   * changeset with no blocking findings) belongs to the E6 action layer
+   * (plan Global Constraint: "Status flow ... enforced in E6 server actions,
+   * NEVER inside `publishChangeset`"), not to this module, which has no
+   * concept of changeset status or validation findings at all.
+   */
+  applyPatches?: (tx: Db, changesetId: number) => Promise<void>;
+  /**
    * When set, `rollbackTo` only proceeds if the current latest
    * `publishes.contentVersion` still equals this value at the moment its
    * transaction runs — checked with `SELECT ... FOR UPDATE` so the read is
@@ -63,14 +88,21 @@ async function nextContentVersion(tx: Db): Promise<number> {
 }
 
 /**
- * Publisher-guarded publish. Reads the current `categories`/`words` table
- * state, materializes + validates it (schema + budget gates; the fuller E5
- * `validateChangeset` gate slots in front of this later — see plan Task D3
- * scope note), inserts the new immutable `publishes` row, marks `changesetId`
- * published, and writes an audit row — all inside one transaction. The
- * `changesetId` row is this publish's trigger/audit anchor; the CURRENT table
- * state (not the changeset's patches) is what gets materialized, because
- * changeset-item PATCH APPLICATION is Workstream E6, not this task.
+ * Publisher-guarded publish. If `deps.applyPatches` is supplied (E6's real
+ * editor publish path always passes `applyChangesetPatches`), that runs
+ * FIRST, inside the same transaction, before anything else — so it reads the
+ * current `categories`/`words` table state, materializes + validates it
+ * (schema + budget gates; the fuller E5 `validateChangeset` gate runs BEFORE
+ * this function is ever called, in the E6 action layer — see that module's
+ * docstring for why status-flow/validation decisions live there, not here),
+ * inserts the new immutable `publishes` row, marks `changesetId` published,
+ * and writes an audit row — all inside one transaction. The `changesetId`
+ * row is this publish's trigger/audit anchor. Canary/seed callers pass no
+ * `applyPatches` and write `categories`/`words` directly themselves before
+ * calling this, so for them the materialized state is still exactly "the
+ * current table state" — this function's behavior for those callers is
+ * unchanged from before `applyPatches` existed (see `PublishDeps.applyPatches`'s
+ * own docstring, and this file's test suite, which never passes it).
  * `purge('/v1/content')` fires only once that transaction has committed.
  */
 export async function publishChangeset(
@@ -82,6 +114,10 @@ export async function publishChangeset(
   const actor = requireRole(session, 'publisher');
 
   const result = await db.transaction(async (tx) => {
+    if (deps.applyPatches) {
+      await deps.applyPatches(tx, changesetId);
+    }
+
     const [categoryRows, wordRows, contentVersion] = await Promise.all([
       tx.select().from(categories),
       tx.select().from(words),

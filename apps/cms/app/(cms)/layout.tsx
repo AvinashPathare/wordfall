@@ -39,6 +39,11 @@ export default async function CmsLayout({ children }: { children: ReactNode }) {
           <Link className="wf-nav-link" href="/categories">
             Categories
           </Link>
+          {session.role === 'publisher' || session.role === 'admin' ? (
+            <Link className="wf-nav-link" href="/review">
+              Review
+            </Link>
+          ) : null}
           {session.role === 'admin' ? (
             <Link className="wf-nav-link" href="/admin/profiles">
               Profiles

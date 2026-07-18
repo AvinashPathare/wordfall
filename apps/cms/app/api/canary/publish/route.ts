@@ -1,9 +1,8 @@
 import { desc, eq } from 'drizzle-orm';
-import postgres from 'postgres';
 import { CANARY_AUTHOR, CANARY_SESSION, isAuthorized } from '../../../../src/server/canary-auth';
 import { categories, changesets, words } from '../../../../drizzle/schema';
-import { createDb } from '../../../../src/server/db';
 import type { Db } from '../../../../src/server/db';
+import { getDefaultDb } from '../../../../src/server/default-db';
 import { publishChangeset } from '../../../../src/server/publish';
 import type { PurgeClient } from '../../../../src/server/publish';
 
@@ -26,6 +25,13 @@ import type { PurgeClient } from '../../../../src/server/publish';
  * that publishes them are created the first time this route ever runs and
  * reused (looked up, never re-inserted) on every call after that, so
  * repeated canary runs neither pile up rows nor require manual provisioning.
+ *
+ * E6 (folded from E1 review): `POST`'s default `db` now comes from the
+ * shared `getDefaultDb()` (`src/server/default-db.ts`) instead of this
+ * file's own independent postgres-js client — see `app/v1/content/route.ts`'s
+ * module docstring for the single-connection-pglite-socket incident this
+ * fixes across all three D-workstream routes. `createHandler`'s factory seam
+ * (still the seam `test/canary-routes.test.ts` uses) is unchanged.
  */
 
 export const CANARY_CATEGORY_ID = 'canary';
@@ -110,20 +116,6 @@ export function createHandler(db: Db, token: string, purge: PurgeClient) {
 }
 
 /**
- * Builds the production `Db` from `DATABASE_URL` — same pattern (and same
- * fail-loud rationale) as `app/v1/content/route.ts`'s `buildDefaultDb`.
- * Throws `Error('DATABASE_URL is not set')` instead of silently returning an
- * unusable value; exported for direct unit-testability.
- */
-export function buildDefaultDb(): Db {
-  const url = process.env.DATABASE_URL;
-  if (!url) {
-    throw new Error('DATABASE_URL is not set');
-  }
-  return createDb(postgres(url));
-}
-
-/**
  * No-op for now. The real Cloudflare purge client is wired as part of CP1's
  * env/deployment setup (see the runbook's Cloudflare purge section) — a
  * cloud-credentialed integration this workstream is explicitly barred from
@@ -134,15 +126,6 @@ export function buildDefaultDb(): Db {
  * TODO(CP1): replace with the real Cloudflare purge client.
  */
 const defaultPurge: PurgeClient = async () => {};
-
-/** Lazily built (see `app/v1/content/route.ts`'s `getDefaultDb` for why) and memoized. */
-let cachedDefaultDb: Db | undefined;
-function getDefaultDb(): Db {
-  if (!cachedDefaultDb) {
-    cachedDefaultDb = buildDefaultDb();
-  }
-  return cachedDefaultDb;
-}
 
 const defaultToken = process.env.CANARY_TOKEN ?? '';
 

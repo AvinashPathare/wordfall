@@ -29,9 +29,29 @@ export default defineConfig({
     baseURL: BASE_URL,
     trace: 'retain-on-failure',
   },
+  // E6: split into two projects, `publish-flow` depending on `core`, so
+  // `e2e/publish-flow.spec.ts` always runs LAST. Every other spec's helpers
+  // (e.g. `createCategoryAndOpenWords` in `words.spec.ts`/`import.spec.ts`)
+  // assume the LIVE `categories` table stays empty for their own category's
+  // "Words" link to be the only one on the page — true for every spec until
+  // E6, since nothing before it ever calls a real publish. `publish-flow.spec.ts`
+  // is the one E2E scenario that DOES publish for real (that's the point of
+  // it — the M2-gate rehearsal), which makes its category permanently live
+  // and therefore visible to every OTHER editor's `/categories` board for
+  // the rest of this run. Running it last (via `dependencies`, Playwright's
+  // native cross-project ordering — not a filename hack, since the spec's
+  // name is fixed by the plan) means that pollution can never reach a spec
+  // that assumed a pristine table.
   projects: [
     {
-      name: 'chromium',
+      name: 'core',
+      testIgnore: '**/publish-flow.spec.ts',
+      use: { ...devices['Desktop Chrome'] },
+    },
+    {
+      name: 'publish-flow',
+      testMatch: '**/publish-flow.spec.ts',
+      dependencies: ['core'],
       use: { ...devices['Desktop Chrome'] },
     },
   ],

@@ -1,5 +1,6 @@
 import { redirect } from 'next/navigation';
 import { categories as categoriesTable } from '../../../drizzle/schema';
+import { submitForReviewAction } from '../../../src/server/actions/review-server-actions';
 import { effectiveCategories, findOpenDraftFor, listPatches, sortCategoryRows } from '../../../src/server/changesets';
 import { getDefaultDb } from '../../../src/server/default-db';
 import { getSession } from '../../../src/server/session';
@@ -78,6 +79,19 @@ export default async function CategoriesPage() {
 
   return (
     <>
+      {changesetId !== null ? (
+        // E6: only ever rendered for a DRAFT changeset — `findOpenDraftFor`
+        // (unlike `openDraftFor`) only ever returns a `status: 'draft'`
+        // changeset id (see its own docstring), so this button never appears
+        // once the author has already submitted (in_review) or it has
+        // published — both leave `findOpenDraftFor` returning `null` here.
+        <form action={submitForReviewAction} className="wf-submit-review">
+          <input type="hidden" name="changesetId" value={changesetId} />
+          <button type="submit" className="wf-button-secondary">
+            Submit for review
+          </button>
+        </form>
+      ) : null}
       <CategoriesBoard categories={rows} pendingDeletions={pendingDeletions} />
       {devLoginActive ? (
         <script
