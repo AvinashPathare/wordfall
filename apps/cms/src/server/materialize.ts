@@ -144,17 +144,24 @@ export function serializeSnapshot(snapshot: ContentSnapshot): { body: string; sh
 /**
  * Turns fetched category/word rows plus publish metadata into a validated,
  * deterministically-serialized `ContentSnapshot`. Categories sort by
- * `sortOrder`; words sort by `(categoryId, id)` — canonical orders chosen so
- * identical logical content always yields identical `body`/`sha256`
- * regardless of the order rows were fetched in. Disabled rows are included
- * (clients filter; the payload is the source of truth).
+ * `(sortOrder, id)`; words sort by `(categoryId, id)` — canonical orders
+ * chosen so identical logical content always yields identical `body`/`sha256`
+ * regardless of the order rows were fetched in. The `id` tie-break on
+ * categories matters because `sortOrder` is not unique: two categories can
+ * share a `sortOrder` (nothing in the schema forbids it), and without a
+ * deterministic tie-break the materialized body/sha would depend on
+ * whatever order the DB happened to return duplicate-`sortOrder` rows in.
+ * Disabled rows are included (clients filter; the payload is the source of
+ * truth).
  *
  * Throws `MaterializeError('schema')` if the constructed payload fails
  * `parseSnapshot`, or `MaterializeError('budget')` if its gzipped size
  * exceeds `opts.budgetBytes` (default `BUDGET_BYTES`, 100 KB).
  */
 export function materialize(input: MaterializeInput, opts: MaterializeOptions = {}): MaterializeResult {
-  const sortedCategories = [...input.categories].sort((a, b) => a.sortOrder - b.sortOrder);
+  const sortedCategories = [...input.categories].sort(
+    (a, b) => a.sortOrder - b.sortOrder || compareStrings(a.id, b.id),
+  );
   const sortedWords = [...input.words].sort(
     (a, b) => compareStrings(a.categoryId, b.categoryId) || compareStrings(a.id, b.id),
   );

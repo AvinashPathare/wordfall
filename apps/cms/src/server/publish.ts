@@ -25,6 +25,20 @@ export interface PublishDeps {
   purge: PurgeClient;
   /** Injectable clock (tests only); defaults to `() => new Date()`. */
   now?: () => Date;
+  /**
+   * When set, `rollbackTo` only proceeds if the current latest
+   * `publishes.contentVersion` still equals this value at the moment its
+   * transaction runs — checked with `SELECT ... FOR UPDATE` so the read is
+   * both fresh and locked against a concurrent insert, closing the TOCTOU
+   * window a caller-side pre-read (compare-then-call) would otherwise leave
+   * open between the read and the write. If it no longer matches (something
+   * else published since the caller's own read), `rollbackTo` inserts
+   * nothing and resolves `{ skipped: true }` instead of throwing — the
+   * canary rollback route is the caller that relies on this (see its
+   * docstring for why a stale rollback there would be actively harmful, not
+   * just redundant).
+   */
+  ifLatestIs?: number;
 }
 
 /**
@@ -137,16 +151,38 @@ export async function publishChangeset(
  * embed the wrong `contentVersion`. Inserts the new row, writes an
  * `action: 'rollback'` audit row, then purges — same transactional shape as
  * `publishChangeset`.
+ *
+ * When `deps.ifLatestIs` is set, the very first thing the transaction does
+ * is re-check (via `SELECT ... FOR UPDATE`) that it still equals the current
+ * latest `contentVersion`; if not, the transaction does nothing and this
+ * resolves `{ skipped: true }` — no row inserted, no purge fired. This is
+ * the authoritative, race-safe version of a "latest === expected" guard: it
+ * runs inside the same transaction as the insert it gates, so nothing can
+ * publish in between the check and the write.
  */
 export async function rollbackTo(
   db: Db,
   session: Session | null,
   version: number,
   deps: PublishDeps,
-): Promise<{ contentVersion: number; etag: string }> {
+): Promise<{ contentVersion: number; etag: string } | { skipped: true }> {
   const actor = requireRole(session, 'publisher');
 
-  const result = await db.transaction(async (tx) => {
+  const result = await db.transaction(async (tx): Promise<
+    { contentVersion: number; etag: string } | { skipped: true }
+  > => {
+    if (deps.ifLatestIs !== undefined) {
+      const [latestRow] = await tx
+        .select({ contentVersion: publishes.contentVersion })
+        .from(publishes)
+        .orderBy(desc(publishes.contentVersion))
+        .limit(1)
+        .for('update');
+      if (latestRow?.contentVersion !== deps.ifLatestIs) {
+        return { skipped: true };
+      }
+    }
+
     const [target] = await tx.select().from(publishes).where(eq(publishes.contentVersion, version));
     if (!target) {
       throw new HttpError(404, `No publishes row for content version ${version}.`);
@@ -198,6 +234,10 @@ export async function rollbackTo(
 
     return { contentVersion: row.contentVersion, etag: etagFor(row.contentVersion, sha256) };
   });
+
+  if ('skipped' in result) {
+    return result;
+  }
 
   await deps.purge(CONTENT_PATH);
 

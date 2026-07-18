@@ -15,6 +15,13 @@
       "when": 1784372640700,
       "tag": "0001_add_payload_body",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1784380247136,
+      "tag": "0002_outgoing_stryfe",
+      "breakpoints": true
     }
   ]
 }

@@ -100,6 +100,26 @@ describe('materialize', () => {
     expect(permuted.snapshot).toEqual(canonical.snapshot);
   });
 
+  it('tie-breaks categories sharing a sortOrder by id (code-point), independent of input order', () => {
+    // Two categories with an EQUAL sortOrder — sortOrder alone can't order
+    // them, so the comparator must fall back to `id` (code-point compare,
+    // same style as the words sort) or the materialized body/sha becomes
+    // input-order-dependent.
+    const categoryRows = [
+      makeCategoryRow({ id: 'cat-b', sortOrder: 0, name: 'Category B' }),
+      makeCategoryRow({ id: 'cat-a', sortOrder: 0, name: 'Category A' }),
+    ];
+    const permutedCategories = [categoryRows[1]!, categoryRows[0]!];
+
+    const canonical = materialize(baseInput({ categories: categoryRows, words: [] }));
+    const permuted = materialize(baseInput({ categories: permutedCategories, words: [] }));
+
+    expect(canonical.snapshot.categories.map((c) => c.id)).toEqual(['cat-a', 'cat-b']);
+    expect(permuted.body).toBe(canonical.body);
+    expect(permuted.sha256).toBe(canonical.sha256);
+    expect(permuted.snapshot).toEqual(canonical.snapshot);
+  });
+
   it('maps sortOrder → order and snake-case rows → payload field names exactly', () => {
     const result = materialize(
       baseInput({

@@ -40,12 +40,21 @@ describe('drizzle schema + PGlite migrations', () => {
     });
   });
 
-  it('auto-increments publishes.contentVersion as a serial', async () => {
+  it('publishes.contentVersion is a plain integer PK with no default: an explicit value round-trips', async () => {
+    // (E0) `contentVersion` used to be a `serial` PK. `publishChangeset` and
+    // `rollbackTo` have always allocated it explicitly (see their comments:
+    // Postgres sequences are not transactional, so a serial default can
+    // silently desync from the version already embedded in the materialized
+    // body/sha). Nothing in this codebase relies on the serial default
+    // anymore, and leaving it in place was a documented trap for future
+    // code — this test now documents (and enforces) the real invariant:
+    // contentVersion is always allocated by the application, never the DB.
     const db = await createTestDb();
 
-    const [first] = await db
+    const [row] = await db
       .insert(publishes)
       .values({
+        contentVersion: 7,
         payload: { schemaVersion: '1.1' },
         payloadBody: '{"schemaVersion":"1.1"}',
         payloadSha: 'sha-1',
@@ -53,18 +62,31 @@ describe('drizzle schema + PGlite migrations', () => {
       })
       .returning();
 
-    const [second] = await db
-      .insert(publishes)
-      .values({
+    expect(row?.contentVersion).toBe(7);
+  });
+
+  it('rejects an insert into publishes that omits contentVersion (no default to fall back to)', async () => {
+    const db = await createTestDb();
+
+    let caught: unknown;
+    try {
+      // @ts-expect-error contentVersion intentionally omitted to prove no default exists
+      await db.insert(publishes).values({
         payload: { schemaVersion: '1.1' },
         payloadBody: '{"schemaVersion":"1.1"}',
-        payloadSha: 'sha-2',
+        payloadSha: 'sha-1',
         publishedBy: 'admin@example.com',
-      })
-      .returning();
+      });
+    } catch (error) {
+      caught = error;
+    }
 
-    expect(first?.contentVersion).toBeDefined();
-    expect(second?.contentVersion).toBe((first?.contentVersion ?? 0) + 1);
+    expect(caught).toBeInstanceOf(Error);
+    const pgError = (caught as { cause?: unknown }).cause;
+    expect(pgError).toMatchObject({
+      code: '23502', // not_null_violation
+      column: 'content_version',
+    });
   });
 
   it('rejects a word whose categoryId has no category row', async () => {

@@ -160,12 +160,17 @@ describe('publishChangeset', () => {
     // a successful insert, in the same transaction, to verify PGlite +
     // drizzle actually undo it — the mechanism publishChangeset/rollbackTo
     // depend on for atomicity.
+    // `contentVersion` has no default (E0 dropped the `serial` PK — see
+    // test/db.test.ts), so this raw insert must supply one explicitly or it
+    // would fail on a NOT NULL violation before ever reaching the forced
+    // throw below, which would prove nothing about rollback.
     const db = await createTestDb();
     const changesetId = await seedChangeset(db);
 
     await expect(
       db.transaction(async (tx) => {
         await tx.insert(publishes).values({
+          contentVersion: 1,
           changesetId,
           payload: { schemaVersion: '1.1' },
           payloadBody: '{"schemaVersion":"1.1"}',
@@ -179,36 +184,45 @@ describe('publishChangeset', () => {
     expect(await db.select().from(publishes)).toHaveLength(0);
   });
 
-  it('regression: version allocation stays consistent with the materialized body even after the serial sequence is burned by an aborted insert', async () => {
-    // Postgres sequences are NOT transactional: `nextval()` (the serial
-    // default's source) permanently advances even inside a transaction that
-    // later aborts, even though the row it would have backed never persists.
-    // Burn one here — an insert that relies on the serial default, inside a
-    // transaction that then throws — leaving `publishes` empty but the
-    // sequence already advanced past 1.
+  it('regression: version allocation stays consistent with the materialized body even after an aborted insert that itself supplied an explicit contentVersion', async () => {
+    // Before E0, this test burned a `serial` sequence: Postgres sequences
+    // are NOT transactional, so `nextval()` (the serial default's source)
+    // permanently advanced even inside a transaction that later aborted,
+    // even though the row it would have backed never persisted — a real
+    // hazard if some OTHER code path ever relied on that default instead of
+    // computing `contentVersion` explicitly. E0 removed the hazard at the
+    // root: `publishes.contentVersion` has no default at all now (see
+    // drizzle/schema.ts and test/db.test.ts), so there is no sequence left
+    // to burn — every insert, including this one, must name its own
+    // `contentVersion`. What's still worth guarding is the adjacent
+    // invariant: an aborted transaction's rolled-back insert (even one that
+    // supplied an explicit, now-abandoned `contentVersion`) must leave
+    // `nextContentVersion`'s `SELECT max(contentVersion)+1` computation
+    // untouched for the next real publish.
     const db = await createTestDb();
     await seedContent(db);
 
     await expect(
       db.transaction(async (tx) => {
         await tx.insert(publishes).values({
+          contentVersion: 999,
           changesetId: null,
           payload: { schemaVersion: '1.1' },
           payloadBody: '{"schemaVersion":"1.1"}',
           payloadSha: 'deadbeef',
           publishedBy: 'burn@example.com',
         });
-        throw new Error('burn the sequence, then abort');
+        throw new Error('abort after a successful explicit-version insert');
       }),
-    ).rejects.toThrow('burn the sequence, then abort');
+    ).rejects.toThrow('abort after a successful explicit-version insert');
 
     expect(await db.select().from(publishes)).toHaveLength(0);
 
-    // The table is empty, so the correct next version is 1 — but if the
-    // insert below relied on the (now-burned-past-1) serial default instead
-    // of the explicitly computed `contentVersion`, the row's actual PK would
-    // be 2 while `materialize()` had already embedded `contentVersion: 1`
-    // into the sha'd `payload`/`payloadBody`.
+    // The table is empty, so the correct next version is 1 — proves the
+    // rolled-back row (contentVersion 999) doesn't leak into
+    // nextContentVersion()'s max(), and the row's actual PK, the
+    // contentVersion embedded in the materialized body, and the ETag all
+    // still agree.
     const changesetId = await seedChangeset(db);
     const { purge } = makePurge();
     const result = await publishChangeset(db, makeSession(), changesetId, {
@@ -302,6 +316,7 @@ describe('rollbackTo', () => {
       purge,
       now: () => new Date('2026-07-18T12:00:00.000Z'),
     });
+    if ('skipped' in rollbackResult) throw new Error('expected a real rollback result, not a skip');
 
     expect(rollbackResult.contentVersion).toBe(3);
 
@@ -380,5 +395,72 @@ describe('rollbackTo', () => {
 
     expect(await db.select().from(publishes)).toHaveLength(1);
     expect(purged).toEqual([]);
+  });
+
+  it('deps.ifLatestIs stale (a publish landed after it was captured) → { skipped: true }, no new row, no purge, checked from INSIDE the transaction', async () => {
+    // Simulates the canary route's TOCTOU window without needing real
+    // concurrency: capture "latest = v1" the way a caller would, then let a
+    // second publish land (v2) BEFORE calling rollbackTo with the
+    // now-stale ifLatestIs: 1. The guard must be evaluated fresh inside
+    // rollbackTo's own transaction — not trust the caller's stale capture —
+    // so it must skip even though the caller still believes v1 is latest.
+    const db = await createTestDb();
+    await seedContent(db);
+    const { purge, purged } = makePurge();
+
+    const changeset1 = await seedChangeset(db);
+    const first = await publishChangeset(db, makeSession(), changeset1, {
+      purge,
+      now: () => new Date('2026-07-18T10:00:00.000Z'),
+    });
+    expect(first.contentVersion).toBe(1);
+    const capturedLatest = first.contentVersion; // caller's now-stale belief
+
+    const changeset2 = await seedChangeset(db);
+    const second = await publishChangeset(db, makeSession(), changeset2, {
+      purge,
+      now: () => new Date('2026-07-18T11:00:00.000Z'),
+    });
+    expect(second.contentVersion).toBe(2);
+    purged.length = 0;
+
+    const result = await rollbackTo(db, makeSession(), capturedLatest, {
+      purge,
+      ifLatestIs: capturedLatest,
+    });
+
+    expect(result).toEqual({ skipped: true });
+    expect(await db.select().from(publishes)).toHaveLength(2);
+    expect(purged).toEqual([]);
+  });
+
+  it('deps.ifLatestIs matches the true latest → rollback proceeds normally, new row inserted, purge fires', async () => {
+    const db = await createTestDb();
+    await seedContent(db);
+    const { purge, purged } = makePurge();
+
+    const changeset1 = await seedChangeset(db);
+    const first = await publishChangeset(db, makeSession(), changeset1, {
+      purge,
+      now: () => new Date('2026-07-18T10:00:00.000Z'),
+    });
+
+    const changeset2 = await seedChangeset(db);
+    const second = await publishChangeset(db, makeSession(), changeset2, {
+      purge,
+      now: () => new Date('2026-07-18T11:00:00.000Z'),
+    });
+    purged.length = 0;
+
+    const result = await rollbackTo(db, makeSession(), first.contentVersion, {
+      purge,
+      ifLatestIs: second.contentVersion,
+    });
+
+    expect(result).not.toEqual({ skipped: true });
+    if ('skipped' in result) throw new Error('expected a real rollback result');
+    expect(result.contentVersion).toBe(3);
+    expect(await db.select().from(publishes)).toHaveLength(3);
+    expect(purged).toEqual(['/v1/content']);
   });
 });

@@ -48,7 +48,18 @@ export const changesetItems = pgTable('changeset_items', {
 });
 
 export const publishes = pgTable('publishes', {
-  contentVersion: serial('content_version').primaryKey(),
+  // Plain integer PK, NOT `serial` (E0): `contentVersion` has always been
+  // allocated explicitly by the application (`publishChangeset`/`rollbackTo`
+  // compute it as `max(contentVersion) + 1` inside their own transaction,
+  // because it's embedded in the materialized `payload`/`payloadBody`/
+  // `payloadSha`/etag before the insert happens, and Postgres sequences are
+  // NOT transactional — a `serial` default can silently desync from that
+  // already-embedded value). A `serial` default here was therefore always a
+  // trap for future code, never something this codebase relied on; dropping
+  // it makes "contentVersion is always allocated by the application, never
+  // the DB" an enforced invariant (see test/db.test.ts) instead of just a
+  // comment.
+  contentVersion: integer('content_version').primaryKey(),
   changesetId: integer('changeset_id').references(() => changesets.id),
   payload: jsonb('payload').notNull(),
   // Exact stable-serialized JSON text sha'd into `payloadSha` at publish time
