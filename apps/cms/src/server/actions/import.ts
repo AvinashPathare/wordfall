@@ -10,6 +10,8 @@ import { describeSchemaIssues, normalizeWordText, parseWordsCsv } from '../csv-i
 import type { CsvRowError } from '../csv-import';
 import type { CategoryRow, WordRow } from '../materialize';
 import type { Session } from '../session';
+import { validateChangeset } from '../validate-changeset';
+import type { Finding } from '../validate-changeset';
 
 /**
  * E4: the transactional half of bulk CSV import (plan Task E4 interfaces) —
@@ -38,6 +40,8 @@ import type { Session } from '../session';
 
 export interface ImportWordsCsvSuccess {
   imported: number;
+  /** E5's `validateChangeset` result for the whole changeset, re-run after the import's patches land — OPTIONAL, see `categories.ts`'s `CategoryActionResult` docstring for the full rationale (additive to this result shape, unchanged otherwise; `import-form.tsx`'s pre-submission `{ imported: 0 }` initial state never populates it). */
+  findings?: Finding[];
 }
 
 export interface ImportWordsCsvFailure {
@@ -178,5 +182,5 @@ export async function importWordsCsv(
   }
 
   await upsertPatches(db, changesetId, patches);
-  return { imported: patches.length };
+  return { imported: patches.length, findings: await validateChangeset(db, changesetId) };
 }

@@ -13,7 +13,17 @@ const noContentLiterals = require('./rules/no-content-literals.cjs');
  */
 function createGlobalIgnoresEntry() {
   return {
-    ignores: ['**/coverage/**', '**/dist/**', '**/.turbo/**'],
+    ignores: [
+      '**/coverage/**',
+      '**/dist/**',
+      '**/.turbo/**',
+      // E5 hygiene item: generated Next.js/Playwright output, same recurring
+      // "why is lint crawling generated output" friction the three entries
+      // above already exist to close.
+      '**/.next/**',
+      '**/test-results/**',
+      '**/playwright-report/**',
+    ],
   };
 }
 

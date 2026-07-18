@@ -8,6 +8,8 @@ import { suggestDifficulty } from '../../lib/suggest-difficulty';
 import type { Difficulty } from '../../lib/suggest-difficulty';
 import type { WordRow } from '../materialize';
 import type { Session } from '../session';
+import { validateChangeset } from '../validate-changeset';
+import type { Finding } from '../validate-changeset';
 
 /**
  * E3: word CRUD core — mirrors `categories.ts`'s shape exactly (see that
@@ -29,7 +31,8 @@ export interface WordFormInput {
   enabled: boolean;
 }
 
-export type WordActionResult = { ok: true } | { ok: false; fieldErrors: Record<string, string> };
+/** `findings`: E5's `validateChangeset` result for the whole changeset, re-run after this mutation's patch write lands — OPTIONAL, see `categories.ts`'s `CategoryActionResult` docstring for the full rationale (additive to this result shape, unchanged otherwise; `validateWordFields`'s own pre-write `{ ok: true }` never populates it either, only a real patch write does). */
+export type WordActionResult = { ok: true; findings?: Finding[] } | { ok: false; fieldErrors: Record<string, string> };
 
 type WordSchemaParseResult = ReturnType<typeof wordSchema.safeParse>;
 type WordSchemaFailure = Extract<WordSchemaParseResult, { success: false }>;
@@ -90,7 +93,7 @@ async function writeWordPatch(db: Db, changesetId: number, fields: WordFields): 
 
   await upsertPatch(db, changesetId, 'word', fields.id, patchFromFields(fields));
 
-  return { ok: true };
+  return { ok: true, findings: await validateChangeset(db, changesetId) };
 }
 
 function requireEffectiveWord(effective: WordRow[], id: string): WordRow {

@@ -8,6 +8,8 @@ import { MIN_CONTRAST_RATIO } from '../../lib/contrast-rule';
 import { deriveUniqueId, slugify } from '../../lib/id';
 import type { CategoryRow } from '../materialize';
 import type { Session } from '../session';
+import { validateChangeset } from '../validate-changeset';
+import type { Finding } from '../validate-changeset';
 
 /**
  * E2: category CRUD core — every mutation here writes a `changeset_items`
@@ -42,7 +44,23 @@ export interface CategoryFormInput {
   enabled: boolean;
 }
 
-export type CategoryActionResult = { ok: true } | { ok: false; fieldErrors: Record<string, string> };
+/**
+ * `findings`: E5's `validateChangeset` result for the WHOLE changeset,
+ * re-run after this mutation's patch write lands — OPTIONAL and purely
+ * additive to this result shape (E2's original `{ ok: true }`/`{ ok: false;
+ * fieldErrors }` union is unchanged: `useActionState`'s pre-submission
+ * initial state, e.g. `category-form.tsx`'s `{ ok: true }` literal, never
+ * had findings and shouldn't need to fake an empty array just to satisfy the
+ * type). Every REAL mutation return (see `writeCategoryPatch`/
+ * `reorderCategories` below) always populates it. Server Action wrappers
+ * (`category-server-actions.ts`) pass this straight through to the client so
+ * a save can surface pack-size/profanity/contrast/etc. warnings inline
+ * without a second round-trip; the full findings panel UI is E6's job (plan
+ * Task E5 wiring note: "keep UI work light, E6 builds the full panel").
+ */
+export type CategoryActionResult =
+  | { ok: true; findings?: Finding[] }
+  | { ok: false; fieldErrors: Record<string, string> };
 
 type CategorySchemaParseResult = ReturnType<typeof categorySchema.safeParse>;
 type CategorySchemaFailure = Extract<CategorySchemaParseResult, { success: false }>;
@@ -132,7 +150,7 @@ async function writeCategoryPatch(db: Db, changesetId: number, fields: CategoryF
 
   await upsertPatch(db, changesetId, 'category', fields.id, patchFromFields(fields));
 
-  return { ok: true };
+  return { ok: true, findings: await validateChangeset(db, changesetId) };
 }
 
 function requireEffectiveCategory(effective: CategoryRow[], id: string): CategoryRow {
@@ -262,5 +280,5 @@ export async function reorderCategories(
   }
 
   await upsertPatches(db, changesetId, entries);
-  return { ok: true };
+  return { ok: true, findings: await validateChangeset(db, changesetId) };
 }
