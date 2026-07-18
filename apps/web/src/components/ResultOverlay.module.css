@@ -1,0 +1,153 @@
+.overlay {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  z-index: 20;
+}
+
+.backdrop {
+  position: absolute;
+  inset: 0;
+  /* Derived from the night token rather than a hardcoded rgba() hex — no
+     raw hex colors outside the design-tokens palette (§ global constraints). */
+  background: color-mix(in srgb, var(--wf-color-night) 85%, transparent);
+}
+
+.panel {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 420px;
+  padding: 32px 24px;
+  border-radius: 16px;
+  background: var(--wf-color-panel);
+  color: var(--wf-color-ink);
+  text-align: center;
+  font-family: var(--wf-font-inter-family), system-ui, sans-serif;
+  /* Own fade-in (§ global constraints): the overlay-delay token (550ms) as
+     the transition duration. This is purely a visual polish on top of an
+     already-mounted panel — VISIBILITY (whether ResultOverlay is mounted at
+     all) is gated entirely by whenAnimationsSettle in Play, never by this
+     transition or any timeout. */
+  opacity: 0;
+  transition: opacity var(--wf-motion-overlay-delay) ease;
+}
+
+.panelVisible {
+  opacity: 1;
+}
+
+.heading {
+  margin: 0 0 8px;
+  font-family: var(--wf-font-fredoka-family), system-ui, sans-serif;
+  font-weight: 700;
+  font-size: 1.75rem;
+}
+
+.answer {
+  margin: 0 0 16px;
+  font-size: 1.5rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.answerGroup {
+  display: inline-block;
+  margin-right: 0.35em;
+}
+
+.answerGroup:last-child {
+  margin-right: 0;
+}
+
+.answerChar {
+  display: inline-block;
+}
+
+/* Distinct beyond color (§4 a11y, same principle as KeyCap's wrong-key dim
+   + strikethrough): Wrong-pink AND an underline, never color alone. */
+.missed {
+  color: var(--wf-color-wrong);
+  text-decoration: underline;
+}
+
+.summary {
+  margin: 0 0 24px;
+  font-size: 0.95rem;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+}
+
+.primary {
+  min-width: 160px;
+  min-height: 44px;
+  padding: 12px 32px;
+  border: none;
+  border-radius: 999px;
+  background: var(--wf-color-gold);
+  color: var(--wf-color-night);
+  font-family: var(--wf-font-fredoka-family), system-ui, sans-serif;
+  font-weight: 600;
+  font-size: 1.1rem;
+  cursor: pointer;
+  transition: transform var(--wf-motion-transition-max) ease;
+}
+
+.primary:hover {
+  transform: scale(1.03);
+}
+
+.secondary {
+  min-width: 120px;
+  min-height: 44px;
+  padding: 12px 24px;
+  border: 2px solid var(--wf-color-ink);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--wf-color-ink);
+  font-family: var(--wf-font-inter-family), system-ui, sans-serif;
+  font-weight: 600;
+  font-size: 1rem;
+  cursor: pointer;
+}
+
+.primary:focus-visible,
+.secondary:focus-visible {
+  outline: 3px solid var(--wf-color-ink);
+  outline-offset: 2px;
+}
+
+/* Gentle shake on open (lose variant only) — transform-only, per the same
+   "motion is transform/opacity only" rule as everywhere else. Zeroed
+   globally under prefers-reduced-motion via styles/global.css. */
+.shake {
+  animation: shake 400ms ease;
+}
+
+@keyframes shake {
+  10%,
+  90% {
+    transform: translateX(-1px);
+  }
+  20%,
+  80% {
+    transform: translateX(2px);
+  }
+  30%,
+  50%,
+  70% {
+    transform: translateX(-4px);
+  }
+  40%,
+  60% {
+    transform: translateX(4px);
+  }
+}

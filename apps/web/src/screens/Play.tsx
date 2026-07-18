@@ -7,11 +7,13 @@ import { useServices } from '../app/services';
 import { markRoundCompleted } from '../lib/returning';
 import { usePhysicalKeyboard } from '../lib/physical-keyboard';
 import { buildGuessAnnouncement, buildResultAnnouncement } from '../lib/announcements';
+import { whenAnimationsSettle } from '../lib/animations';
 import { WordBoard } from '../components/WordBoard';
 import { Keyboard } from '../components/Keyboard';
 import { LivesHearts } from '../components/LivesHearts';
 import { HintLine } from '../components/HintLine';
 import { GallowsFigure } from '../components/GallowsFigure';
+import { ResultOverlay } from '../components/ResultOverlay';
 
 /**
  * Gameplay screen (G3a board/keyboard/lives + G3b gallows/reveal cascade/
@@ -44,7 +46,7 @@ export function Play(): React.JSX.Element {
   const { repo, recent, stats, analytics } = useServices();
   const navigate = useNavigate();
 
-  const { round, livesLeft, hint, guess, abandon } = useGameRound(
+  const { round, livesLeft, hint, guess, playAgain, abandon } = useGameRound(
     { repo, recent, stats, analytics },
     categoryId ?? ''
   );
@@ -52,6 +54,9 @@ export function Play(): React.JSX.Element {
   const [categories, setCategories] = useState<Category[] | null>(null);
   const [pressedLetter, setPressedLetter] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState('');
+  const [overlayVisible, setOverlayVisible] = useState(false);
+  const boardAreaRef = useRef<HTMLDivElement>(null);
+  const wasEndedRef = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -96,6 +101,44 @@ export function Play(): React.JSX.Element {
     }
   }, [round]);
 
+  // ResultOverlay visibility gate (F-END-01..03, § G4): shown only once the
+  // round has actually ended AND whenAnimationsSettle resolves on the board
+  // area — never on a timeout — so the overlay never pops up mid reveal-
+  // cascade or mid gallows-stroke-draw. `playAgain()` never sends `round`
+  // through a null in-between state (packages/game-hooks/src/use-game-round.ts
+  // — `pick()` only ever calls `setRound` once the fresh round is fully
+  // resolved), so this same effect both raises the gate on a fresh end and
+  // lowers it the moment a re-pick's new `playing` round lands, moving focus
+  // off the (about to unmount) overlay onto the board area (tabIndex={-1}
+  // below) since "Play again" itself won't exist to hold focus anymore.
+  useEffect(() => {
+    if (!round) {
+      return;
+    }
+
+    if (round.status === 'playing') {
+      if (wasEndedRef.current) {
+        wasEndedRef.current = false;
+        setOverlayVisible(false);
+        boardAreaRef.current?.focus();
+      }
+      return;
+    }
+
+    wasEndedRef.current = true;
+    let cancelled = false;
+    const el = boardAreaRef.current;
+    const settle = el ? whenAnimationsSettle(el) : Promise.resolve();
+    void settle.then(() => {
+      if (!cancelled) {
+        setOverlayVisible(true);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [round]);
+
   const handleGuess = useCallback(
     (letter: string) => {
       const upper = letter.toUpperCase();
@@ -129,8 +172,10 @@ export function Play(): React.JSX.Element {
         <>
           <LivesHearts maxWrong={round.maxWrong} livesLeft={livesLeft} />
           <HintLine hint={hint} />
-          <GallowsFigure wrongCount={round.wrongGuesses.length} />
-          <WordBoard words={round.words} />
+          <div ref={boardAreaRef} tabIndex={-1} data-testid="board-area">
+            <GallowsFigure wrongCount={round.wrongGuesses.length} />
+            <WordBoard words={round.words} />
+          </div>
           <Keyboard
             guessed={round.guessed}
             wrongGuesses={round.wrongGuesses}
@@ -141,6 +186,9 @@ export function Play(): React.JSX.Element {
           <p role="status" aria-live="polite">
             {announcement}
           </p>
+          {overlayVisible && round.status !== 'playing' ? (
+            <ResultOverlay state={round} onPlayAgain={playAgain} onCategories={() => navigate('/categories')} />
+          ) : null}
         </>
       ) : null}
     </main>
