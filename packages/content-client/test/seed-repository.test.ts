@@ -3,6 +3,11 @@ import path from 'node:path';
 import { describe, it, expect } from 'vitest';
 import { parseSnapshot, type ContentSnapshot } from '@wordfall/content-schema';
 import { SeedContentRepository } from '../src/seed-repository';
+// Value import (not `import type`) straight from the package barrel: proves
+// composition roots (apps) can validate their own bundled seed JSON via
+// `@wordfall/content-client`'s public surface without importing
+// @wordfall/content-schema directly, which their §2 boundary forbids.
+import { parseSnapshot as parseSnapshotFromBarrel } from '../src/index';
 
 // The PRD sample payload lives in @wordfall/content-schema's fixtures dir —
 // it's the canonical contract fixture (Task C1). content-schema's public API
@@ -98,5 +103,12 @@ describe('SeedContentRepository', () => {
     const repo = new SeedContentRepository(seed);
 
     await expect(repo.sync()).resolves.toEqual({ result: 'failed', reason: 'network', latencyMs: 0 });
+  });
+});
+
+describe('content-client barrel', () => {
+  it('re-exports parseSnapshot as a value (not just a type), so app composition roots can validate their seed without importing @wordfall/content-schema', () => {
+    const raw = JSON.parse(readFileSync(fixturePath, 'utf8'));
+    expect(parseSnapshotFromBarrel(raw)).not.toBeNull();
   });
 });

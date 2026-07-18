@@ -8,6 +8,12 @@ export type { ContentRepository, SyncResult } from './types';
 // @wordfall/content-schema directly (e.g. @wordfall/game-hooks) can still
 // name the payload types they consume from a ContentRepository.
 export type { Category, Word, ContentSnapshot } from '@wordfall/content-schema';
+// Value re-export: apps construct `ApiContentRepository(..., seed)` with a
+// validated snapshot, but the §2 boundary forbids apps importing
+// @wordfall/content-schema directly — this is the composition root's only
+// way to validate the seed JSON it reads from the "./seed/seed.json"
+// subpath export below.
+export { parseSnapshot } from '@wordfall/content-schema';
 export { SeedContentRepository } from './seed-repository';
 export { ApiContentRepository } from './api-repository';
 export type { FetchLike, FetchInitLike, FetchResponseLike } from './api-repository';

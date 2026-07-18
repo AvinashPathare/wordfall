@@ -236,6 +236,25 @@ describe('ApiContentRepository', () => {
     await expect(store.read()).resolves.toEqual({ etag: '', snapshot: parseSnapshot(JSON.parse(v43Text)) });
   });
 
+  it('invokes fetchFn without an object receiver (a real fetch brand-checks `this` and throws "Illegal invocation" if called as a method)', async () => {
+    const seed = loadValidSnapshot();
+    const store = new MemorySnapshotStore();
+    // A "strict fetch" fake: throws exactly the way a real browser fetch
+    // would if invoked as `someObject.fetchFn(...)` (this bound to something
+    // other than undefined) instead of a detached function call.
+    function strictFetchFn(this: unknown): Promise<FetchResponseLike> {
+      if (this !== undefined) {
+        throw new TypeError('Illegal invocation');
+      }
+      return Promise.resolve(fakeResponse({ status: 304 }));
+    }
+    const repo = new ApiContentRepository(BASE_URL, strictFetchFn, store, seed);
+
+    const result = await repo.sync();
+
+    expect(result).toEqual({ result: 'not-modified', latencyMs: expect.any(Number) });
+  });
+
   it('store.write failure never rejects sync() and leaves the prior snapshot in place', async () => {
     const seed = loadValidSnapshot();
     const store = new MemorySnapshotStore();

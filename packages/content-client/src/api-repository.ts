@@ -81,7 +81,13 @@ export class ApiContentRepository implements ContentRepository {
 
     let response: FetchResponseLike;
     try {
-      response = await this.fetchFn(`${this.baseUrl}${CONTENT_PATH}`, { headers: this.conditionalHeaders() });
+      // Called via a detached reference `(0, this.fetchFn)(...)` rather than
+      // `this.fetchFn(...)`: a method call would bind `this` inside fetchFn
+      // to this repository instance, and a real global `fetch` brand-checks
+      // its receiver (must be `window`/`undefined`, never an arbitrary
+      // object) — so `new ApiContentRepository(baseUrl, fetch, ...)` would
+      // throw "Illegal invocation" on every call, masked here as failed/network.
+      response = await (0, this.fetchFn)(`${this.baseUrl}${CONTENT_PATH}`, { headers: this.conditionalHeaders() });
     } catch {
       return this.failed('network', startedAt);
     }
