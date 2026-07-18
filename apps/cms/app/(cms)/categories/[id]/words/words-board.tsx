@@ -36,6 +36,8 @@ export function WordsBoard({ categoryId, categoryName, categoryEmoji, words, pen
         <h1>
           {categoryEmoji} {categoryName} — Words
         </h1>
+        {/* E4 (task boundary note: only this one link was added to this E3 file — the write-side stays in src/server/actions/import.ts). */}
+        <Link className="wf-button-secondary" href={`/categories/${categoryId}/import`}>Import CSV</Link>
       </div>
 
       <div className="wf-words-table">
