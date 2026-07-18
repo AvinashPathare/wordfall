@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import type { Cell } from '@wordfall/game-core';
@@ -12,6 +12,12 @@ import keyCapStyles from '../src/components/KeyCap.module.css';
 import { ServicesProvider } from '../src/app/services';
 import { Play } from '../src/screens/Play';
 import { buildStubServices } from './fixtures';
+
+// Only the new "Play wires pulseEnabled..." describe block below actually
+// drives a round to completion (§ G4 review Fix 1b) — mocked the same way
+// play-screen.test.tsx / overlay.test.tsx / splash.test.tsx do, since
+// jsdom has no indexedDB for the real implementation to write to.
+vi.mock('../src/lib/returning', () => ({ markRoundCompleted: vi.fn() }));
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -118,6 +124,36 @@ describe('WordBoard "one letter left" pulse', () => {
   });
 });
 
+describe('WordBoard pulseEnabled prop (§ G4 review Fix 1b)', () => {
+  // Defense in depth alongside the animations.ts settle-gate fix (Fix 1a):
+  // a dead round (lost/won) has no business pulsing at all, regardless of
+  // how many distinct letters are unrevealed — the pulse is a "still
+  // playing, almost there" affordance.
+  it('pulseEnabled={false} suppresses the pulse class even with exactly one distinct unrevealed letter', () => {
+    const words: Cell[][] = [[letterCell('C', true), letterCell('A', false), letterCell('T', true)]];
+
+    render(<WordBoard words={words} pulseEnabled={false} />);
+
+    expect(screen.getByRole('group').className.split(' ')).not.toContain(boardStyles.pulse);
+  });
+
+  it('pulseEnabled defaults to true when the prop is omitted (regression: existing callers keep pulsing)', () => {
+    const words: Cell[][] = [[letterCell('C', true), letterCell('A', false), letterCell('T', true)]];
+
+    render(<WordBoard words={words} />);
+
+    expect(screen.getByRole('group').className.split(' ')).toContain(boardStyles.pulse);
+  });
+
+  it('pulseEnabled={true} still pulses with exactly one distinct unrevealed letter (explicit true, same as default)', () => {
+    const words: Cell[][] = [[letterCell('C', true), letterCell('A', false), letterCell('T', true)]];
+
+    render(<WordBoard words={words} pulseEnabled={true} />);
+
+    expect(screen.getByRole('group').className.split(' ')).toContain(boardStyles.pulse);
+  });
+});
+
 describe('reduced motion (cascade + pulse)', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -174,6 +210,37 @@ function renderPlay() {
     </ServicesProvider>
   );
 }
+
+describe('Play wires pulseEnabled to round.status (§ G4 review Fix 1b)', () => {
+  // ALPHA's letters are A, L, P, H — none of the below appear in it, so
+  // guessing all six always loses without ever touching a correct letter
+  // (mirrors overlay.test.tsx's WRONG_LETTERS).
+  const WRONG_LETTERS = ['Z', 'X', 'Q', 'J', 'V', 'W'];
+
+  it('a still-playing round down to one distinct unrevealed letter pulses; the same round after losing its last life does not (the G4 review deadlock scenario)', async () => {
+    renderPlay();
+    await screen.findAllByTestId('word-group');
+
+    const user = userEvent.setup();
+    const boardGroup = () => within(screen.getByTestId('board-area')).getByRole('group');
+
+    // Guess every ALPHA letter except 'A' — leaves exactly one distinct
+    // unrevealed letter ('A', at two positions) while still playing.
+    for (const letter of ['L', 'P', 'H']) {
+      await user.click(screen.getByRole('button', { name: new RegExp(`^Letter ${letter} —`) }));
+    }
+    expect(boardGroup().className.split(' ')).toContain(boardStyles.pulse);
+
+    // Exhaust all 6 lives on letters that never appear in ALPHA -> lost,
+    // with the same single distinct unrevealed letter ('A') still standing.
+    for (const letter of WRONG_LETTERS) {
+      await user.click(screen.getByRole('button', { name: new RegExp(`^Letter ${letter} —`) }));
+    }
+
+    await screen.findByRole('dialog'); // round has ended and settled
+    expect(boardGroup().className.split(' ')).not.toContain(boardStyles.pulse);
+  });
+});
 
 describe('KeyCap keypress animation on both input paths (folded item)', () => {
   it('keydown \'A\' -> the A KeyCap gains the pressed class, then loses it on animationend', async () => {

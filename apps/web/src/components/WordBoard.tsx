@@ -6,6 +6,17 @@ import styles from './WordBoard.module.css';
 export interface WordBoardProps {
   words: Cell[][];
   boardRef?: Ref<HTMLDivElement>;
+  /**
+   * Gates the "one letter left" pulse independently of the letter count
+   * itself (§ G4 review Fix 1b — defense in depth alongside the
+   * `whenAnimationsSettle` infinite-animation filter in `lib/animations.ts`).
+   * A dead round has no business pulsing: without this, a player who loses
+   * their last life while down to one distinct unrevealed letter keeps
+   * seeing the board pulse (WordBoard has no notion of round status on its
+   * own) even after `Play` passes `pulseEnabled={false}` for a non-`playing`
+   * round. Defaults to `true` so every existing caller keeps pulsing.
+   */
+  pulseEnabled?: boolean;
 }
 
 const REVEAL_STAGGER_MS = 40;
@@ -49,7 +60,7 @@ function distinctUnrevealedLetterCount(words: Cell[][]): number {
  * unbreakable (F-PLAY-03 — the board wraps *between* groups, never inside
  * one), while the board itself wraps freely between groups.
  */
-export function WordBoard({ words, boardRef }: WordBoardProps): React.JSX.Element {
+export function WordBoard({ words, boardRef, pulseEnabled = true }: WordBoardProps): React.JSX.Element {
   // Reveal cascade (§ G3b brief step 2): a single guess can reveal several
   // cells at once (every occurrence of the guessed letter). Each *newly*
   // revealed cell — one that wasn't revealed as of the previous render —
@@ -87,7 +98,7 @@ export function WordBoard({ words, boardRef }: WordBoardProps): React.JSX.Elemen
     previousWordsRef.current = words;
   });
 
-  const pulse = distinctUnrevealedLetterCount(words) === 1;
+  const pulse = pulseEnabled && distinctUnrevealedLetterCount(words) === 1;
   const boardClassName = pulse ? `${styles.board} ${styles.pulse}` : styles.board;
 
   return (

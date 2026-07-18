@@ -27,6 +27,15 @@ function resolveColors(categoryColor?: string): string[] {
  * never land in the always-loaded entry chunk: the win path is the rare
  * case). Fires a short burst sequence over ~1.2s, then stops — never a
  * looping/indefinite effect.
+ *
+ * § G4 review Fix 2: cleanup previously only cleared the `setInterval`,
+ * leaving whatever particles had already fired to keep animating on
+ * `canvas-confetti`'s own shared canvas for the rest of their (multi-second)
+ * lifetime — including on into a freshly started next round, since nothing
+ * about this component unmounting told `canvas-confetti` to stop. Calling
+ * `confetti.reset()` on cleanup immediately clears the canvas and resolves
+ * any outstanding `confetti()` promises, so a burst never outlives this
+ * component.
  */
 export default function ConfettiImpl({ categoryColor }: ConfettiImplProps): null {
   useEffect(() => {
@@ -52,7 +61,10 @@ export default function ConfettiImpl({ categoryColor }: ConfettiImplProps): null
       fire();
     }, BURST_INTERVAL_MS);
 
-    return () => clearInterval(interval);
+    return () => {
+      clearInterval(interval);
+      confetti.reset();
+    };
   }, [categoryColor]);
 
   return null;

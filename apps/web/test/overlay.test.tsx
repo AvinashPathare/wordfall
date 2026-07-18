@@ -21,8 +21,14 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // elsewhere in this suite (matchMedia in gallows.test.tsx / cascade.test.tsx),
 // so ConfettiBurst's real dynamic-import chunk still loads and runs, just
 // against a fake `confetti()` we can assert on.
-vi.mock('canvas-confetti', () => ({ default: vi.fn() }));
+// `reset` (§ G4 review Fix 2) is attached as a property on the default
+// export function itself (mirrors the real `canvas-confetti` shape — the
+// package's `export = confetti;` namespace-on-a-function pattern), not a
+// separate named export — `Object.assign` preserves the mock's callability
+// while adding the spy.
+vi.mock('canvas-confetti', () => ({ default: Object.assign(vi.fn(), { reset: vi.fn() }) }));
 const confettiMock = vi.mocked(confetti);
+const confettiResetMock = vi.mocked(confetti.reset);
 
 // Wraps the REAL whenAnimationsSettle by default (so every test other than
 // the dedicated gating test below gets the true jsdom behavior — zero
@@ -118,6 +124,7 @@ async function playToWin() {
 afterEach(() => {
   cleanup();
   confettiMock.mockClear();
+  confettiResetMock.mockClear();
 });
 
 describe('Play: overlayVisible gating (whenAnimationsSettle)', () => {
@@ -317,6 +324,20 @@ describe('ResultOverlay', () => {
       await waitFor(() => expect(confettiMock).toHaveBeenCalled());
       const results = await axe.run(container);
       expect(results.violations).toEqual([]);
+    });
+
+    it('resets canvas-confetti on unmount, so already-fired particles stop animating instead of raining on into the next round (§ G4 review Fix 2)', async () => {
+      const { unmount } = render(<ResultOverlay state={buildWonState()} onPlayAgain={vi.fn()} onCategories={vi.fn()} />);
+
+      // Await the lazy ConfettiImpl chunk mounting and firing its first
+      // burst before unmounting — otherwise there is no effect cleanup to
+      // exercise yet.
+      await waitFor(() => expect(confettiMock).toHaveBeenCalled());
+      expect(confettiResetMock).not.toHaveBeenCalled();
+
+      unmount();
+
+      expect(confettiResetMock).toHaveBeenCalledTimes(1);
     });
   });
 });

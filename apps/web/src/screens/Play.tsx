@@ -174,7 +174,7 @@ export function Play(): React.JSX.Element {
           <HintLine hint={hint} />
           <div ref={boardAreaRef} tabIndex={-1} data-testid="board-area">
             <GallowsFigure wrongCount={round.wrongGuesses.length} />
-            <WordBoard words={round.words} />
+            <WordBoard words={round.words} pulseEnabled={round.status === 'playing'} />
           </div>
           <Keyboard
             guessed={round.guessed}
