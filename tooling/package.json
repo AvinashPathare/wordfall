@@ -8,6 +8,9 @@
     "lint": "eslint .",
     "test": "vitest run"
   },
+  "dependencies": {
+    "@wordfall/content-schema": "workspace:*"
+  },
   "devDependencies": {
     "@types/node": "^20.17.0",
     "@wordfall/config": "workspace:*"

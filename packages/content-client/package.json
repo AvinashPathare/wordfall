@@ -17,6 +17,7 @@
     "idb-keyval": "^6.3.0"
   },
   "devDependencies": {
+    "@types/node": "^20.17.0",
     "@wordfall/config": "workspace:*",
     "fake-indexeddb": "^6.2.5"
   }
