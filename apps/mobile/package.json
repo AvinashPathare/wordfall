@@ -11,12 +11,15 @@
     "export": "expo export --platform android --output-dir dist-export"
   },
   "dependencies": {
+    "@expo-google-fonts/fredoka": "^0.4.1",
+    "@expo-google-fonts/inter": "^0.4.2",
     "@wordfall/analytics": "workspace:*",
     "@wordfall/content-client": "workspace:*",
     "@wordfall/design-tokens": "workspace:*",
     "@wordfall/game-hooks": "workspace:*",
     "expo": "57.0.7",
     "expo-constants": "~57.0.6",
+    "expo-font": "~57.0.1",
     "expo-linking": "~57.0.3",
     "expo-router": "57.0.7",
     "expo-status-bar": "~57.0.1",
