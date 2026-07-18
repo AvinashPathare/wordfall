@@ -3,15 +3,7 @@ import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StyleSheet, View } from 'react-native';
-import {
-  ApiContentRepository,
-  KeyValueRecentWordsStore,
-  KeyValueStatsStore,
-  MmkvKeyValue,
-  MmkvSnapshotStore,
-  parseSnapshot,
-  type ContentSnapshot,
-} from '@wordfall/content-client';
+import { parseSnapshot } from '@wordfall/content-client';
 import { useContentSync } from '@wordfall/game-hooks';
 import { tokens } from '@wordfall/design-tokens';
 // JSON import of the committed seed pack (D8 plan) — resolveJsonModule is on
@@ -19,9 +11,8 @@ import { tokens } from '@wordfall/design-tokens';
 // the H1 Metro/pnpm spike this composition root replaces). Mirrors
 // apps/web/src/main.tsx's identical seed-loading step.
 import seedJson from '@wordfall/content-client/seed/seed.json';
-import { createMmkvLike } from '../src/lib/storage';
-import { NoopAnalytics } from '../src/lib/analytics';
-import { KeyValueSettingsStore, ServicesProvider, useServices, type Services } from '../src/lib/services';
+import { buildServices } from '../src/lib/composition';
+import { ServicesProvider, useServices } from '../src/lib/services';
 
 // The bundled seed must validate exactly like any snapshot the real content
 // service could ever serve — a broken committed seed is a build-breaking
@@ -34,51 +25,12 @@ if (!seed) {
   );
 }
 
-/**
- * Built once at module scope (not inside the `RootLayout` component) — same
- * reasoning as apps/web/src/main.tsx: this is the composition root, and
- * these are long-lived singletons for the app's lifetime, not per-render
- * values. `createMmkvLike()` (Step 2) already handles Expo Go vs. a native
- * build transparently, so this code never has to know which one it got.
- *
- * `seed` is a parameter (not read from the outer module scope directly)
- * so its non-null narrowing from the `if (!seed) throw` check below
- * survives into this function — TypeScript's control-flow narrowing of an
- * outer `const` doesn't carry into a separately-defined function body, only
- * into the arguments at its call site.
- */
-function buildServices(seed: ContentSnapshot): Services {
-  const mmkv = createMmkvLike();
-  const keyValue = new MmkvKeyValue(mmkv);
-  const contentBaseUrl = process.env.EXPO_PUBLIC_CONTENT_BASE_URL ?? '';
-  // Passed as a plain (unbound) reference, not `fetch.bind(...)`: see
-  // ApiContentRepository's own doc comment
-  // (packages/content-client/src/api-repository.ts) on why it dispatches via
-  // a detached call — binding here would be redundant, and calling it as a
-  // bound *method* is exactly the case that trips a real `fetch`
-  // implementation's receiver brand-check. Verified safe for this exact
-  // pattern in Workstream G (apps/web/src/main.tsx uses the same call).
-  const repo = new ApiContentRepository(contentBaseUrl, fetch, new MmkvSnapshotStore(mmkv), seed);
-
-  const services: Services = {
-    repo,
-    recent: new KeyValueRecentWordsStore(keyValue),
-    stats: new KeyValueStatsStore(keyValue),
-    settings: new KeyValueSettingsStore(keyValue),
-    analytics: new NoopAnalytics(),
-  };
-
-  // E2E seam (H global constraints — "active ONLY when
-  // process.env.EXPO_PUBLIC_E2E === '1'; store/production builds never set
-  // it"): `services.rand` stays `undefined` otherwise, so
-  // `useGameRound`/`useHint` fall back to their own real `Math.random`.
-  if (process.env.EXPO_PUBLIC_E2E === '1') {
-    services.rand = () => 0;
-  }
-
-  return services;
-}
-
+// `buildServices()` (dependency wiring — src/lib/composition.ts) is called
+// once here, at module scope (not inside the `RootLayout` component) — same
+// reasoning as apps/web/src/main.tsx: this is the composition root, and
+// these are long-lived singletons for the app's lifetime, not per-render
+// values. `createMmkvLike()` (Step 2) already handles Expo Go vs. a native
+// build transparently, so this code never has to know which one it got.
 const services = buildServices(seed);
 
 /**
