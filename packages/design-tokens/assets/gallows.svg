@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 240" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <path class="frame" d="M 20 230 L 110 230"/>
+  <path class="frame" d="M 60 230 L 60 20"/>
+  <path class="frame" d="M 60 20 L 140 20"/>
+  <path class="frame" d="M 60 50 L 90 20"/>
+  <path class="frame" d="M 140 20 L 140 64"/>
+  <path id="head" d="M 140 66 a 14 14 0 1 0 0.01 28 a 14 14 0 1 0 -0.01 -28"/>
+  <path id="torso" d="M 140 94 L 140 150"/>
+  <path id="arm-l" d="M 140 104 L 118 132"/>
+  <path id="arm-r" d="M 140 104 L 162 132"/>
+  <path id="leg-l" d="M 140 150 L 120 185"/>
+  <path id="legs-face" d="M 140 150 L 160 185 M 133 76 l 5 5 M 138 76 l -5 5 M 147 76 l 5 5 M 152 76 l -5 5 M 132 89 q 8 -7 16 0"/>
+</svg>

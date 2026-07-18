@@ -8,5 +8,13 @@ coverage
 .next
 next-env.d.ts
 
+# design-tokens' dist/ (tokens.css, tokens.rn.json, gallows.json) is
+# generated but committed — it's the package's published output (F1/F2),
+# consumed directly by apps without a build step. Un-ignore it so `git add`
+# tracks it normally instead of needing `-f` (F1 parked this as a backlog
+# item; negation must come after the bare `dist` rule above to win).
+!packages/design-tokens/dist/
+!packages/design-tokens/dist/**
+
 # Generated at build time by tooling/generate-seed.ts (plan D8) — never hand-written, never committed.
 packages/content-client/seed/
