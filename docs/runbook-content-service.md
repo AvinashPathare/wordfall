@@ -179,11 +179,12 @@ under today's cache-expiry semantics, not purge semantics — that distinction
 still holds once the canary is continuously scheduled.
 
 **System-owned rows must stay gate-clean:** `validateChangeset` (E5) runs
-every publish-blocking gate — including the WCAG contrast check — against
-EVERY effective category, regardless of `enabled`, so the canary category
-(and any other system-seeded row, e.g. §4's seed data) is not exempt: if one
-of them ever fails a `block`-severity gate, it blocks every editor's publish,
-not just the canary's own.
+its publish-blocking gates against every effective category — the WCAG
+contrast check applies regardless of `enabled` (the pack-size gates apply to
+enabled categories only) — so the canary category (and any other
+system-seeded row, e.g. §4's seed data) is not exempt: if one of them ever
+fails a `block`-severity gate, it blocks every editor's publish, not just
+the canary's own.
 
 ## 9. CP3 note (Google OAuth — Auth.js SSO armed)
 
