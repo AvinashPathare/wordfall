@@ -4,6 +4,20 @@ const tsParser = require('@typescript-eslint/parser');
 const noContentLiterals = require('./rules/no-content-literals.cjs');
 
 /**
+ * Shared flat-config entry for globally ignoring generated output directories.
+ * In ESLint 9+ flat config, an entry with ONLY an `ignores` key applies globally
+ * to the entire config array, making it respect `.gitignore` semantics for
+ * coverage/, dist/, and .turbo/ directories across all packages.
+ *
+ * @returns {unknown} an ESLint flat-config object
+ */
+function createGlobalIgnoresEntry() {
+  return {
+    ignores: ['**/coverage/**', '**/dist/**', '**/.turbo/**'],
+  };
+}
+
+/**
  * Shared flat-config entry that wires `@typescript-eslint/parser` onto
  * `**\/*.{ts,tsx}` files. ESLint's default parser (espree) cannot parse
  * TypeScript-only syntax (type annotations, etc.) — without this, ESLint
@@ -47,6 +61,7 @@ function createConfig(options = {}) {
   const { denyGroups = [] } = options;
 
   return [
+    createGlobalIgnoresEntry(),
     {
       files: ['**/*.{ts,cts,mts,js,cjs,mjs}'],
       languageOptions: {
@@ -90,6 +105,7 @@ const FIXED_COLOR_PALETTE = ['#20132B', '#2E1D3D', '#F4ECFF', '#FFB627', '#4ADE8
  */
 function createAppConfig() {
   return [
+    createGlobalIgnoresEntry(),
     {
       files: ['**/*.{ts,tsx,cts,mts,js,jsx,cjs,mjs}'],
       languageOptions: {
