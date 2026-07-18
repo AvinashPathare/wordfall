@@ -54,3 +54,32 @@ jobs:
           else
             echo "size-limit: not armed yet"
           fi
+
+  cms-e2e:
+    name: cms e2e (playwright)
+    runs-on: ubuntu-latest
+    # E1 Global Constraint: e2e is NOT part of the root `turbo run lint
+    # typecheck test` gate above — it boots its own `next dev` + PGlite-socket
+    # DB server (see apps/cms/playwright.config.ts / e2e/global-setup.ts) and
+    # runs as its own job instead.
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Playwright's Chromium
+        run: pnpm --filter @wordfall/cms exec playwright install --with-deps chromium
+
+      - name: Run cms e2e
+        run: pnpm --filter @wordfall/cms e2e

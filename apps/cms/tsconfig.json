@@ -6,6 +6,17 @@
     "types": ["node"],
     "plugins": [{ "name": "next" }]
   },
-  "include": ["app", "src", "drizzle", "scripts", "test", "next-env.d.ts", "next.config.ts", "drizzle.config.ts"],
+  "include": [
+    "app",
+    "src",
+    "drizzle",
+    "scripts",
+    "test",
+    "e2e",
+    "next-env.d.ts",
+    "next.config.ts",
+    "drizzle.config.ts",
+    "playwright.config.ts"
+  ],
   "exclude": ["node_modules", ".next"]
 }

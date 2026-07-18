@@ -153,7 +153,11 @@ something to route around.
 | Name | Where it lives | Set in this runbook's step |
 | --- | --- | --- |
 | `DATABASE_URL` | Railway service env | §2 (from Neon, §1) |
-| `AUTH_SECRET` | Railway service env | §2 (placeholder until E1) |
+| `AUTH_SECRET` | Railway service env | §2 (real Auth.js v5 JWT signing secret since E1 — see §9) |
+| `AUTH_GOOGLE_ID` | Railway service env | §9 (CP3) |
+| `AUTH_GOOGLE_SECRET` | Railway service env | §9 (CP3) |
+| `AUTH_DEV_LOGIN` | Never set on a deployed service — local/CI/e2e only (§9) | — |
+| `ADMIN_EMAILS` | Railway service env | §9 (CP3) |
 | `CANARY_TOKEN` | Railway service env + GitHub Actions secret (CP2) | §2 |
 | `CLOUDFLARE_ZONE_ID` | Wherever the purge client's deployment env lives (D4/I-series) | §5 |
 | `CLOUDFLARE_PURGE_TOKEN` | Wherever the purge client's deployment env lives (D4/I-series) | §5 |
@@ -172,6 +176,47 @@ action (plan Task D4). `CANARY_BASE_URL` is read only by
 in §5's CDN purge caveat: a green CP2 run proves publish→observe latency
 under today's cache-expiry semantics, not purge semantics — that distinction
 still holds once the canary is continuously scheduled.
+
+## 9. CP3 note (Google OAuth — Auth.js SSO armed)
+
+Workstream E1 wires a real Auth.js v5 config (`apps/cms/src/server/auth.ts`):
+a Google provider (SSO for real editors/publishers/admins) and, only outside
+production, a "dev login" credentials provider the Playwright e2e harness and
+local development use instead of a real Google account. CP3 is the
+stakeholder checkpoint that arms Google for a deployed environment — nothing
+here is run by any build task.
+
+1. In the [Google Cloud Console](https://console.cloud.google.com/), create
+   (or reuse) an OAuth 2.0 Client ID of type "Web application" under the
+   project's **APIs & Services → Credentials**.
+2. Add an **Authorized redirect URI** of
+   `https://<staging-host>/api/auth/callback/google` (Auth.js's fixed
+   callback path for the `google` provider — `<staging-host>` is the same
+   Railway host from §2). Add the equivalent `http://localhost:3000/api/auth/callback/google`
+   too if anyone will sign in against a non-e2e local dev server with real
+   Google credentials.
+3. Copy the generated **Client ID** and **Client secret** into Railway's env
+   var UI (never into a committed file) as `AUTH_GOOGLE_ID` and
+   `AUTH_GOOGLE_SECRET` respectively. `buildProviders` (`auth.ts`) only wires
+   the Google provider once BOTH are present — see
+   `apps/cms/test/auth-providers.test.ts`.
+4. Set `ADMIN_EMAILS` (comma-separated, case-insensitive) to the email
+   address(es) that should bootstrap as `admin` the first time they sign in,
+   before any `profiles` row exists for them — see `src/server/roles.ts`'s
+   `resolveRole`. Once a real `profiles` row exists for an email (set via the
+   `/admin/profiles` screen), that row always wins over `ADMIN_EMAILS`, so
+   this bootstrap value doesn't need to be kept in sync afterward.
+5. Do **not** set `AUTH_DEV_LOGIN` on any deployed service. Confirm this
+   directly rather than assuming it: hit
+   `https://<staging-host>/api/auth/providers` (Auth.js's own provider-list
+   endpoint) and confirm the JSON response has no `credentials` entry — only
+   `google` (or `{}` before this step runs). This is the same check the E1
+   task report's manual build verification used locally (`next build`/`next
+   start` with `AUTH_DEV_LOGIN=1` deliberately set, confirming the provider
+   list still excludes it because `NODE_ENV=production` always wins — see
+   `auth.ts`'s `isDevLoginEnabled`).
+6. Confirm `https://<staging-host>/login` renders a "Continue with Google"
+   button and no dev-login email/role form.
 
 ## Rollback
 

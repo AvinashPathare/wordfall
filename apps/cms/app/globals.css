@@ -1,0 +1,161 @@
+/*
+ * E1: minimal global styles built entirely from `@wordfall/design-tokens`'s
+ * CSS custom properties (imported separately in `app/layout.tsx` before this
+ * file) — no raw hex/color literals here, so the "content is config, not
+ * code" invariant (plan Global Constraint) holds for the CMS shell too, not
+ * just game content.
+ */
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+}
+
+body {
+  background: var(--wf-color-night);
+  color: var(--wf-color-ink);
+  font-family: var(--wf-font-inter-family), system-ui, sans-serif;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  font-family: var(--wf-font-fredoka-family), var(--wf-font-inter-family), system-ui, sans-serif;
+  margin: 0;
+}
+
+a {
+  color: var(--wf-color-gold);
+}
+
+button {
+  font-family: inherit;
+  cursor: pointer;
+}
+
+input,
+select {
+  font-family: inherit;
+  font-size: 1rem;
+}
+
+/* Shell layout: a thin header (Panel surface) over the page content. */
+.wf-shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.wf-header {
+  background: var(--wf-color-panel);
+  padding: 1rem 1.5rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--wf-color-ink) 12%, transparent);
+}
+
+.wf-header-title {
+  font-weight: 600;
+  font-size: 1.1rem;
+}
+
+.wf-nav {
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+  font-size: 0.9rem;
+}
+
+.wf-nav-link {
+  color: var(--wf-color-ink);
+  text-decoration: none;
+  opacity: 0.85;
+}
+
+.wf-nav-link:hover {
+  opacity: 1;
+  text-decoration: underline;
+}
+
+.wf-main {
+  flex: 1;
+  padding: 2rem 1.5rem;
+}
+
+/* Panel surface used for cards (login card, forbidden message, forms). */
+.wf-card {
+  background: var(--wf-color-panel);
+  border-radius: 12px;
+  padding: 2rem;
+  max-width: 26rem;
+  margin: 3rem auto;
+  box-shadow: 0 12px 32px color-mix(in srgb, black 40%, transparent);
+}
+
+.wf-button {
+  background: var(--wf-color-gold);
+  color: var(--wf-color-night);
+  border: none;
+  border-radius: 8px;
+  padding: 0.65rem 1.25rem;
+  font-weight: 600;
+  font-size: 1rem;
+}
+
+.wf-button:hover {
+  filter: brightness(1.05);
+}
+
+.wf-button-secondary {
+  background: transparent;
+  color: var(--wf-color-ink);
+  border: 1px solid color-mix(in srgb, var(--wf-color-ink) 30%, transparent);
+  border-radius: 8px;
+  padding: 0.4rem 0.9rem;
+  font-size: 0.9rem;
+}
+
+.wf-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin-bottom: 1rem;
+  font-size: 0.9rem;
+}
+
+.wf-field input,
+.wf-field select {
+  background: var(--wf-color-night);
+  color: var(--wf-color-ink);
+  border: 1px solid color-mix(in srgb, var(--wf-color-ink) 20%, transparent);
+  border-radius: 6px;
+  padding: 0.5rem 0.65rem;
+}
+
+.wf-error {
+  color: var(--wf-color-wrong);
+  font-size: 0.9rem;
+  margin-bottom: 1rem;
+}
+
+.wf-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-bottom: 2rem;
+}
+
+.wf-table th,
+.wf-table td {
+  text-align: left;
+  padding: 0.6rem 0.75rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--wf-color-ink) 12%, transparent);
+}
