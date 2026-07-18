@@ -30,6 +30,16 @@ describe('revealHintLetter', () => {
     expect(state.guessed).toEqual(['N']);
   });
 
+  it('deduplicates candidates: rand=0.4 picks middle element from deduped set', () => {
+    // BANANA has letters [B,A,N,A,N,A]
+    // Deduped & sorted: [A, B, N] (length 3)
+    // Non-deduped sorted: [A, A, A, B, N, N] (length 6)
+    // With rand=0.4: deduped → floor(0.4*3)=1 → 'B', non-deduped → floor(0.4*6)=2 → 'A'
+    const s = startRound({ id: 'w', text: 'BANANA' });
+    const { state } = revealHintLetter(s, () => 0.4);
+    expect(state.guessed).toEqual(['B']);
+  });
+
   it('can win the round when exactly one distinct letter remains', () => {
     let s = startRound({ id: 'w', text: 'CAT' });
     s = guessLetter(s, 'C').state;
