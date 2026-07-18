@@ -51,3 +51,22 @@ export function guessLetter(state: RoundState, rawLetter: string): GuessResult {
 export function remainingLives(state: RoundState): number {
   return state.maxWrong - state.wrongGuesses.length;
 }
+
+export function revealHintLetter(state: RoundState, rand: () => number = Math.random): GuessResult {
+  if (state.status !== 'playing') {
+    return { state, outcome: 'ignored' };
+  }
+
+  const candidates = [...new Set(
+    state.words.flat()
+      .filter(cell => cell.kind === 'letter' && !cell.revealed)
+      .map(cell => cell.char),
+  )].sort();
+
+  if (candidates.length === 0) {
+    return { state, outcome: 'ignored' };
+  }
+
+  const chosen = candidates[Math.floor(rand() * candidates.length)]!;
+  return guessLetter(state, chosen);
+}
