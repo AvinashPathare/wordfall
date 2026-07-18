@@ -8,7 +8,7 @@ import {
   type FetchResponseLike,
 } from '@wordfall/content-client';
 import { useGameRound } from '../src/use-game-round';
-import { FakeAnalytics, buildRecentStore, buildRepo, buildSnapshot, buildStatsStore } from './fixtures';
+import { FakeAnalytics, buildRecentStore, buildRepo, buildSnapshot, buildStatsStore, emptyWordsCategory } from './fixtures';
 
 function soloSnapshot(overrides?: Partial<ContentSnapshot>): ContentSnapshot {
   return buildSnapshot({
@@ -341,6 +341,36 @@ describe('useGameRound', () => {
 
     const [roundEnd] = analytics.events.filter((e) => e.name === 'round_end');
     expect(roundEnd?.durationMs).toBeGreaterThanOrEqual(3000);
+  });
+
+  it('a category with zero enabled words (bad id, or emptied by sync) does not produce an unhandled rejection, and leaves round null with no analytics fired', async () => {
+    // Reviewer finding: pickWord() throws when there are zero enabled words;
+    // pick() is invoked as `void pick()` with no try/catch, so this used to
+    // reject unhandled (vitest fails the run on that by default) and leave
+    // `round` permanently stuck at null with no way to recover.
+    const snapshot = buildSnapshot({
+      categories: [emptyWordsCategory('empty', 1)],
+      words: [],
+    });
+    const repo = buildRepo(snapshot);
+    const recent = buildRecentStore();
+    const stats = buildStatsStore();
+    const analytics = new FakeAnalytics();
+
+    const { result } = renderHook(() => useGameRound({ repo, recent, stats, analytics }, 'empty'));
+
+    // Let the mount effect's pick() run to completion (there's no
+    // `round !== null` to waitFor here — the whole point is it never becomes
+    // non-null — so just drain the microtask queue instead).
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(result.current.round).toBeNull();
+    expect(result.current.livesLeft).toBe(0);
+    expect(result.current.hint).toBe('');
+    expect(analytics.events).toEqual([]);
+    expect(await recent.get('empty')).toEqual([]);
   });
 
   it('F-SYNC-05: a sync completing mid-round does not change exposed state; playAgain then uses the synced content', async () => {

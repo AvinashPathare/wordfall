@@ -18,7 +18,7 @@
     "@wordfall/game-core": "workspace:*"
   },
   "peerDependencies": {
-    "react": "^19"
+    "react": "^18 || ^19"
   },
   "devDependencies": {
     "@testing-library/react": "^16.3.2",

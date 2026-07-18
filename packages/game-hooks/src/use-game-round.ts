@@ -88,46 +88,57 @@ export function useGameRound(deps: UseGameRoundDeps, categoryId: string): UseGam
 
   const pick = useCallback(async () => {
     const token = ++pickTokenRef.current;
-    const [snapshot, words, recentIds] = await Promise.all([
-      repo.getSnapshot(),
-      repo.getWords(categoryId),
-      recent.get(categoryId),
-    ]);
+    try {
+      const [snapshot, words, recentIds] = await Promise.all([
+        repo.getSnapshot(),
+        repo.getWords(categoryId),
+        recent.get(categoryId),
+      ]);
 
-    if (unmountedRef.current || token !== pickTokenRef.current) {
-      // Unmounted, or superseded by a newer pick (categoryId changed, or
-      // playAgain()/the mount effect fired again before this one even
-      // finished reading the repo) — bail before touching anything: no
-      // recent.push, no round_start, no ref/state writes. Checked again
-      // below since recent.push is itself an await boundary a newer pick
-      // could land during.
-      return;
+      if (unmountedRef.current || token !== pickTokenRef.current) {
+        // Unmounted, or superseded by a newer pick (categoryId changed, or
+        // playAgain()/the mount effect fired again before this one even
+        // finished reading the repo) — bail before touching anything: no
+        // recent.push, no round_start, no ref/state writes. Checked again
+        // below since recent.push is itself an await boundary a newer pick
+        // could land during.
+        return;
+      }
+
+      // pickWord throws when `words` has zero enabled entries (bad category
+      // id, or a category emptied by a sync landing between picks) — caught
+      // below, alongside anything else this async body can throw/reject.
+      const picked = pickWord(words, recentIds, randRef.current);
+      await recent.push(categoryId, picked.id);
+
+      if (unmountedRef.current || token !== pickTokenRef.current) {
+        // Superseded (or unmounted) while persisting recency. The push
+        // itself already happened and can't be undone — it's still an
+        // accurate record that this word was drawn — but nothing past this
+        // point (ref writes, round_start, state) may apply: a fresher pick
+        // has already committed, or is about to.
+        return;
+      }
+
+      const fullWord = words.find((word) => word.id === picked.id)!;
+      const newRound = startRound(picked, { maxWrong: snapshot.config.maxWrong });
+
+      currentWordRef.current = fullWord;
+      startedAtRef.current = Date.now();
+      hintUsedRef.current = false;
+      roundRef.current = newRound;
+
+      analyticsRef.current.track({ name: 'round_start', categoryId, wordId: picked.id, difficulty: fullWord.difficulty });
+
+      setRound(newRound);
+      setHintUsed(false);
+    } catch {
+      // No enabled words to pick from (or any other repo/store failure):
+      // leave state exactly as it was — no round_start, no recent.push, no
+      // stats effects — rather than let the rejection escape `void pick()`
+      // as an unhandled rejection with `round` stuck at whatever it already
+      // was (null on first mount).
     }
-
-    const picked = pickWord(words, recentIds, randRef.current);
-    await recent.push(categoryId, picked.id);
-
-    if (unmountedRef.current || token !== pickTokenRef.current) {
-      // Superseded (or unmounted) while persisting recency. The push
-      // itself already happened and can't be undone — it's still an
-      // accurate record that this word was drawn — but nothing past this
-      // point (ref writes, round_start, state) may apply: a fresher pick
-      // has already committed, or is about to.
-      return;
-    }
-
-    const fullWord = words.find((word) => word.id === picked.id)!;
-    const newRound = startRound(picked, { maxWrong: snapshot.config.maxWrong });
-
-    currentWordRef.current = fullWord;
-    startedAtRef.current = Date.now();
-    hintUsedRef.current = false;
-    roundRef.current = newRound;
-
-    analyticsRef.current.track({ name: 'round_start', categoryId, wordId: picked.id, difficulty: fullWord.difficulty });
-
-    setRound(newRound);
-    setHintUsed(false);
   }, [repo, recent, categoryId]);
 
   useEffect(() => {
