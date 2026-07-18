@@ -42,11 +42,15 @@ const SEED_CATEGORY_ID = 'animals';
 const SEED_WORD_ID = 'animals-001';
 
 /**
- * Seeds a minimal enabled starter category+word when `categories` is empty,
- * then always creates a changeset and publishes the current table state
- * through `publishChangeset`. Content values mirror
+ * Seeds a minimal starter category+word when `categories` is empty, then
+ * always creates a changeset and publishes the current table state through
+ * `publishChangeset`. Content values mirror
  * `packages/content-schema/fixtures/valid.json`'s `animals`/`animals-001`
- * entries — a real, already-schema-valid fixture, not invented content.
+ * entries — a real, already-schema-valid fixture, not invented content —
+ * EXCEPT the category's `enabled` flag, deliberately seeded `false` here
+ * (the fixture's is `true`): a one-word category would otherwise trip
+ * `validateChangeset`'s pack-size gate and block the first real editor
+ * publish after CP1 (see the `enabled: false` inline comment below).
  */
 export async function seedPublish(
   db: Db,
@@ -64,7 +68,13 @@ export async function seedPublish(
         emoji: '🐾',
         color: '#4ADE80',
         sortOrder: 1,
-        enabled: true,
+        // Seeded disabled: the pack-size gate (`validateChangeset`) blocks
+        // any ENABLED category with fewer than 5 enabled words, and this
+        // starter category ships with only one. Leaving it disabled means
+        // CP1's goal — a `publishes` row exists and `/v1/content` serves —
+        // is unaffected (clients filter disabled categories out), while not
+        // tripping the gate and blocking the first real editor publish.
+        enabled: false,
         locale: 'en',
       })
       .onConflictDoNothing({ target: categories.id });

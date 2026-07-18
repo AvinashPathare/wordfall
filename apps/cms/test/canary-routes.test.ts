@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
+import { contrastRatio, tokens } from '@wordfall/design-tokens';
 import { CANARY_CATEGORY_ID, CANARY_WORD_ID, createHandler as createPublishHandler } from '../app/api/canary/publish/route';
 import { createHandler as createRollbackHandler } from '../app/api/canary/rollback/route';
 import { categories, changesets, publishes, words } from '../drizzle/schema';
@@ -138,6 +139,43 @@ describe('POST /api/canary/publish', () => {
     expect(dogWordAfter?.hint).toBe('A loyal pet');
 
     expect(await db.select().from(publishes)).toHaveLength(2);
+  });
+
+  it('seeded canary category color passes the contrast gate against Night (final review Fix 1: validateChangeset blocks every effective category regardless of enabled, so a gate-failing system row would block all editor publishes)', async () => {
+    const db = await createTestDb();
+    const { purge } = makePurge();
+    const handler = createPublishHandler(db, TOKEN, purge);
+
+    await handler(publishRequest({ Authorization: `Bearer ${TOKEN}` }));
+
+    const [canaryCategory] = await db.select().from(categories).where(eq(categories.id, CANARY_CATEGORY_ID));
+    expect(canaryCategory).toBeDefined();
+    expect(contrastRatio(canaryCategory!.color, tokens.color.night)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('heals an already-seeded canary category row still carrying the old failing #000000 color', async () => {
+    const db = await createTestDb();
+    // Simulate a DB seeded by a prior deploy before the color fix landed.
+    await db.insert(categories).values({
+      id: CANARY_CATEGORY_ID,
+      name: 'Canary',
+      slug: 'canary',
+      emoji: '🐤',
+      color: '#000000',
+      sortOrder: -1,
+      enabled: false,
+      locale: 'en',
+    });
+
+    const { purge } = makePurge();
+    const handler = createPublishHandler(db, TOKEN, purge);
+    const response = await handler(publishRequest({ Authorization: `Bearer ${TOKEN}` }));
+    expect(response.status).toBe(200);
+
+    const [canaryCategory] = await db.select().from(categories).where(eq(categories.id, CANARY_CATEGORY_ID));
+    expect(canaryCategory).toBeDefined();
+    expect(canaryCategory!.color).not.toBe('#000000');
+    expect(contrastRatio(canaryCategory!.color, tokens.color.night)).toBeGreaterThanOrEqual(4.5);
   });
 });
 

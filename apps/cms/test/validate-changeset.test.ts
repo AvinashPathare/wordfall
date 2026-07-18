@@ -115,6 +115,9 @@ async function seedFixture(db: Db, session: Session): Promise<number> {
     // an empty-hint warn.
     wordPatch('critters', 'critters-cat-dup', 'CAT  ', 'Feline'),
     wordPatch('critters', 'critters-badtext', 'C4t9', 'Bad characters'),
+    // Deliberately the repo's single real (mild) profanity term: only a real
+    // term proves the `obscenity` englishDataset preset is actually wired,
+    // not just the custom list — do not add others.
     wordPatch('critters', 'critters-badhint', 'Puppy', 'such an ass move, buddy'),
     wordPatch('critters', 'critters-zorblag', 'Zorblag', 'weird custom slur test'),
     wordPatch('critters', 'critters-emptyhint', 'Rabbit', ''),
@@ -329,7 +332,7 @@ describe('overrideProfanity', () => {
     // the changesetId INTO the audit entity key specifically so an override
     // in one never leaks into the other; this test is the regression proof
     // that encoding actually holds, not just documented.
-    const sharedCategory = (): PatchEntry => categoryPatch('shared', { name: 'such an ass move' });
+    const sharedCategory = (): PatchEntry => categoryPatch('shared', { name: 'Zorblag' });
     await upsertPatches(db, changesetA, [sharedCategory(), ...cleanWordPatches('shared', 10)]);
     await upsertPatches(db, changesetB, [sharedCategory(), ...cleanWordPatches('shared', 10)]);
 

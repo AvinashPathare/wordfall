@@ -76,11 +76,12 @@ Neon console's table browser or `psql`.
 `GET /v1/content` 404s until at least one row exists in `publishes` — the
 route only ever serves the latest immutable row. Workstream E's CMS UI (which
 would normally drive this) doesn't exist yet, so for CP1 a checked-in script
-(`apps/cms/scripts/seed-publish.ts`) seeds one minimal enabled starter
-category+word — only when `categories` is empty; an editor's real content, or
-a prior run of this same script, is left untouched — and publishes it through
-the real `publishChangeset` path (§3.5 / D3), exactly the same call an
-editor's publish flow makes:
+(`apps/cms/scripts/seed-publish.ts`) seeds one minimal starter category+word
+(category seeded disabled — a one-word category would otherwise trip the
+pack-size gate; enable it after adding ≥5 words) — only when `categories` is
+empty; an editor's real content, or a prior run of this same script, is left
+untouched — and publishes it through the real `publishChangeset` path (§3.5 /
+D3), exactly the same call an editor's publish flow makes:
 
 ```sh
 DATABASE_URL="<staging connection string>" pnpm --filter @wordfall/cms exec tsx scripts/seed-publish.ts
@@ -176,6 +177,13 @@ action (plan Task D4). `CANARY_BASE_URL` is read only by
 in §5's CDN purge caveat: a green CP2 run proves publish→observe latency
 under today's cache-expiry semantics, not purge semantics — that distinction
 still holds once the canary is continuously scheduled.
+
+**System-owned rows must stay gate-clean:** `validateChangeset` (E5) runs
+every publish-blocking gate — including the WCAG contrast check — against
+EVERY effective category, regardless of `enabled`, so the canary category
+(and any other system-seeded row, e.g. §4's seed data) is not exempt: if one
+of them ever fails a `block`-severity gate, it blocks every editor's publish,
+not just the canary's own.
 
 ## 9. CP3 note (Google OAuth — Auth.js SSO armed)
 

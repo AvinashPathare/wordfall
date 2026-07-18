@@ -4,7 +4,7 @@ import { seedPublish } from '../scripts/seed-publish';
 import { createTestDb } from './helpers/pglite';
 
 describe('seedPublish', () => {
-  it('empty DB: seeds one enabled starter category+word and publishes v1 with a parseable payload', async () => {
+  it('empty DB: seeds one disabled starter category (with one enabled word) and publishes v1 with a parseable payload', async () => {
     const db = await createTestDb();
 
     const result = await seedPublish(db, { purge: async () => {} });
@@ -14,7 +14,11 @@ describe('seedPublish', () => {
 
     const cats = await db.select().from(categories);
     expect(cats).toHaveLength(1);
-    expect(cats[0]!.enabled).toBe(true);
+    // Final review Fix 3: seeded disabled so it never trips the pack-size
+    // gate (`validateChangeset` only enforces `pack-tiny`/`pack-small` on
+    // ENABLED categories) — a single-word category would otherwise block
+    // the first real editor publish after CP1.
+    expect(cats[0]!.enabled).toBe(false);
 
     const wds = await db.select().from(words);
     expect(wds).toHaveLength(1);

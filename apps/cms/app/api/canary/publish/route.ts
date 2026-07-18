@@ -46,12 +46,12 @@ async function ensureCanaryCategory(db: Db): Promise<void> {
       name: 'Canary',
       slug: 'canary',
       emoji: '🐤',
-      color: '#000000',
+      color: '#FFB627',
       sortOrder: -1,
       enabled: false,
       locale: 'en',
     })
-    .onConflictDoUpdate({ target: categories.id, set: { enabled: false } });
+    .onConflictDoUpdate({ target: categories.id, set: { color: '#FFB627', enabled: false } });
 }
 
 /** Reserved canary word: `hint` bumped to `hint` on every call (create or update), always `enabled: false`. */
