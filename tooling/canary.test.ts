@@ -20,8 +20,19 @@ function jsonResponse(body: unknown): Response {
   });
 }
 
+/** Captures every version `triggerRollback` was called with (conditional-rollback amendment: D4). */
+function makeRollbackSpy(): { triggerRollback: (publishedVersion: number) => Promise<void>; calls: number[] } {
+  const calls: number[] = [];
+  return {
+    triggerRollback: async (publishedVersion: number) => {
+      calls.push(publishedVersion);
+    },
+    calls,
+  };
+}
+
 describe('runCanary', () => {
-  it('happy path: version observable on 2nd poll → ok, elapsedMs from injected clock, rollback called', async () => {
+  it('happy path: version observable on 2nd poll → ok, elapsedMs from injected clock, rollback called with the published version', async () => {
     const { now, sleep } = makeClock();
     let pollCalls = 0;
     const fetchFn = (async () => {
@@ -29,13 +40,11 @@ describe('runCanary', () => {
       return pollCalls === 1 ? jsonResponse({ contentVersion: 4 }) : jsonResponse({ contentVersion: 5 });
     }) as typeof fetch;
 
-    let rollbackCalls = 0;
+    const { triggerRollback, calls } = makeRollbackSpy();
     const result = await runCanary({
       baseUrl: 'https://staging.example.com',
       triggerPublish: async () => 5,
-      triggerRollback: async () => {
-        rollbackCalls += 1;
-      },
+      triggerRollback,
       fetchFn,
       now,
       sleep,
@@ -45,10 +54,10 @@ describe('runCanary', () => {
 
     expect(result).toEqual({ ok: true, elapsedMs: 10_000, observedVersion: 5 });
     expect(pollCalls).toBe(2);
-    expect(rollbackCalls).toBe(1);
+    expect(calls).toEqual([5]);
   });
 
-  it('propagation slower than timeoutMs → ok:false, rollback still called', async () => {
+  it('propagation slower than timeoutMs → ok:false, rollback still called with the published version', async () => {
     const { now, sleep } = makeClock();
     let pollCalls = 0;
     const fetchFn = (async () => {
@@ -56,13 +65,11 @@ describe('runCanary', () => {
       return jsonResponse({ contentVersion: 1 });
     }) as typeof fetch;
 
-    let rollbackCalls = 0;
+    const { triggerRollback, calls } = makeRollbackSpy();
     const result = await runCanary({
       baseUrl: 'https://staging.example.com',
       triggerPublish: async () => 5,
-      triggerRollback: async () => {
-        rollbackCalls += 1;
-      },
+      triggerRollback,
       fetchFn,
       now,
       sleep,
@@ -74,10 +81,10 @@ describe('runCanary', () => {
     expect(result.elapsedMs).toBe(30_000);
     expect(result.observedVersion).toBe(1);
     expect(pollCalls).toBe(3);
-    expect(rollbackCalls).toBe(1);
+    expect(calls).toEqual([5]);
   });
 
-  it('publish trigger throws → ok:false, rollback attempted, never rejects', async () => {
+  it('publish trigger throws → ok:false, rollback attempted with -1 (no version was ever published), never rejects', async () => {
     const { now, sleep } = makeClock();
     let pollCalls = 0;
     const fetchFn = (async () => {
@@ -85,15 +92,13 @@ describe('runCanary', () => {
       return jsonResponse({ contentVersion: 1 });
     }) as typeof fetch;
 
-    let rollbackCalls = 0;
+    const { triggerRollback, calls } = makeRollbackSpy();
     const result = await runCanary({
       baseUrl: 'https://staging.example.com',
       triggerPublish: async () => {
         throw new Error('publish route unreachable');
       },
-      triggerRollback: async () => {
-        rollbackCalls += 1;
-      },
+      triggerRollback,
       fetchFn,
       now,
       sleep,
@@ -105,10 +110,10 @@ describe('runCanary', () => {
     expect(result.elapsedMs).toBe(0);
     expect(result.observedVersion).toBeNull();
     expect(pollCalls).toBe(0);
-    expect(rollbackCalls).toBe(1);
+    expect(calls).toEqual([-1]);
   });
 
-  it('poll fetch that throws is retried until timeout, not fatal', async () => {
+  it('poll fetch that throws is retried until timeout, not fatal, rollback still called with the published version', async () => {
     const { now, sleep } = makeClock();
     let fetchCalls = 0;
     const fetchFn = (async () => {
@@ -116,13 +121,11 @@ describe('runCanary', () => {
       throw new Error('ECONNRESET');
     }) as typeof fetch;
 
-    let rollbackCalls = 0;
+    const { triggerRollback, calls } = makeRollbackSpy();
     const result = await runCanary({
       baseUrl: 'https://staging.example.com',
       triggerPublish: async () => 5,
-      triggerRollback: async () => {
-        rollbackCalls += 1;
-      },
+      triggerRollback,
       fetchFn,
       now,
       sleep,
@@ -134,7 +137,7 @@ describe('runCanary', () => {
     expect(result.elapsedMs).toBe(30_000);
     expect(result.observedVersion).toBeNull();
     expect(fetchCalls).toBe(3);
-    expect(rollbackCalls).toBe(1);
+    expect(calls).toEqual([5]);
   });
 
   it('never rejects even when rollback itself throws', async () => {
@@ -145,7 +148,8 @@ describe('runCanary', () => {
       runCanary({
         baseUrl: 'https://staging.example.com',
         triggerPublish: async () => 5,
-        triggerRollback: async () => {
+        triggerRollback: async (publishedVersion: number) => {
+          expect(publishedVersion).toBe(5);
           throw new Error('rollback route unreachable');
         },
         fetchFn,

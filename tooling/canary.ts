@@ -26,8 +26,17 @@ export interface RunCanaryDeps {
   baseUrl: string;
   /** Triggers a real publish (via the canary publish route) and returns the version it published. */
   triggerPublish: () => Promise<number>;
-  /** Triggers a real rollback (via the canary rollback route). Always awaited, even after a failure above. */
-  triggerRollback: () => Promise<void>;
+  /**
+   * Triggers a real rollback (via the canary rollback route), passed the
+   * exact version `triggerPublish` returned this run — the route (D4,
+   * amended 2026-07-18: conditional rollback) only rolls back if that
+   * version is still latest, so a concurrent editor publish is never
+   * reverted. `-1` when `triggerPublish` itself threw (no version was ever
+   * published this run); the route treats an unrecognized version as
+   * "nothing to roll back", and callers may skip the HTTP call entirely for
+   * `-1`. Always awaited, even after a failure above.
+   */
+  triggerRollback: (publishedVersion: number) => Promise<void>;
   fetchFn: typeof fetch;
   /** Injectable clock (ms). Production wires `Date.now`; tests use a virtual clock. */
   now: () => number;
@@ -68,14 +77,17 @@ export async function runCanary(deps: RunCanaryDeps): Promise<RunCanaryResult> {
   const start = now();
   let ok = false;
   let observedVersion: number | null = null;
+  // -1 means "no version was ever published" (triggerPublish threw) — see
+  // the `triggerRollback` doc comment above for what the route/CLI do with it.
+  let publishedVersion = -1;
 
   try {
-    let publishedVersion: number;
     try {
       publishedVersion = await triggerPublish();
     } catch {
-      // Publish itself failed: nothing to poll for. Falls through to the
-      // `finally` below, which attempts rollback regardless.
+      // Publish itself failed: nothing to poll for (publishedVersion stays
+      // -1). Falls through to the `finally` below, which still calls
+      // `triggerRollback(-1)` regardless.
       return { ok: false, elapsedMs: now() - start, observedVersion: null };
     }
 
@@ -119,7 +131,7 @@ export async function runCanary(deps: RunCanaryDeps): Promise<RunCanaryResult> {
     return { ok, elapsedMs: now() - start, observedVersion };
   } finally {
     try {
-      await triggerRollback();
+      await triggerRollback(publishedVersion);
     } catch {
       // Rollback is best-effort here too: a failed rollback must never turn
       // into a rejection. It's already exactly the kind of problem this
@@ -133,8 +145,14 @@ function resolveEnv(): { baseUrl: string | undefined; token: string | undefined 
   return { baseUrl: process.env.CANARY_BASE_URL, token: process.env.CANARY_TOKEN };
 }
 
-async function postCanary(url: string, token: string): Promise<Response> {
-  return fetch(url, { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
+async function postCanary(url: string, token: string, body?: unknown): Promise<Response> {
+  const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
+  const init: RequestInit = { method: 'POST', headers };
+  if (body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+    init.body = JSON.stringify(body);
+  }
+  return fetch(url, init);
 }
 
 async function main(): Promise<void> {
@@ -160,8 +178,15 @@ async function main(): Promise<void> {
     return body.contentVersion;
   };
 
-  const triggerRollback = async (): Promise<void> => {
-    const response = await postCanary(`${trimmedBaseUrl}/api/canary/rollback`, token);
+  const triggerRollback = async (publishedVersion: number): Promise<void> => {
+    if (publishedVersion === -1) {
+      // Nothing was ever published this run (triggerPublish threw) — no
+      // point round-tripping to a route that would just respond "skipped".
+      return;
+    }
+    const response = await postCanary(`${trimmedBaseUrl}/api/canary/rollback`, token, {
+      ifLatestIs: publishedVersion,
+    });
     if (!response.ok) {
       throw new Error(`canary: rollback trigger responded ${response.status} ${response.statusText}`);
     }

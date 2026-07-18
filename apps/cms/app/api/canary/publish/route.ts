@@ -1,12 +1,11 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
 import { desc, eq } from 'drizzle-orm';
 import postgres from 'postgres';
+import { CANARY_AUTHOR, CANARY_SESSION, isAuthorized } from '../../../../src/server/canary-auth';
 import { categories, changesets, words } from '../../../../drizzle/schema';
 import { createDb } from '../../../../src/server/db';
 import type { Db } from '../../../../src/server/db';
 import { publishChangeset } from '../../../../src/server/publish';
 import type { PurgeClient } from '../../../../src/server/publish';
-import type { Session } from '../../../../src/server/session';
 
 /**
  * D4: token-guarded, mechanized canary publish (§3.2 / plan Task D4). This
@@ -31,35 +30,6 @@ import type { Session } from '../../../../src/server/session';
 
 export const CANARY_CATEGORY_ID = 'canary';
 export const CANARY_WORD_ID = 'canary-word';
-export const CANARY_AUTHOR = 'canary@system';
-
-const CANARY_SESSION: Session = {
-  userId: 'canary',
-  email: CANARY_AUTHOR,
-  role: 'publisher',
-  sso: true,
-};
-
-/**
- * SHA-256 both sides before `timingSafeEqual` so a length mismatch — which
- * `timingSafeEqual` itself throws on for raw buffers of different length —
- * can never happen (both digests are always 32 bytes) and never leaks
- * anything about the provided token's length via which branch is taken.
- */
-function constantTimeEquals(a: string, b: string): boolean {
-  const bufA = createHash('sha256').update(a).digest();
-  const bufB = createHash('sha256').update(b).digest();
-  return timingSafeEqual(bufA, bufB);
-}
-
-function isAuthorized(request: Request, token: string): boolean {
-  const header = request.headers.get('authorization') ?? '';
-  const match = /^Bearer (.+)$/.exec(header);
-  if (match === null) return false;
-  const provided = match[1];
-  if (provided === undefined) return false;
-  return constantTimeEquals(provided, token);
-}
 
 /** Reserved canary category: seeded once, and re-asserted `enabled: false` on every call. */
 async function ensureCanaryCategory(db: Db): Promise<void> {

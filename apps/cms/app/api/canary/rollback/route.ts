@@ -1,53 +1,44 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
 import { desc } from 'drizzle-orm';
 import postgres from 'postgres';
 import { publishes } from '../../../../drizzle/schema';
+import { CANARY_SESSION, isAuthorized } from '../../../../src/server/canary-auth';
 import { createDb } from '../../../../src/server/db';
 import type { Db } from '../../../../src/server/db';
 import { rollbackTo } from '../../../../src/server/publish';
 import type { PurgeClient } from '../../../../src/server/publish';
-import type { Session } from '../../../../src/server/session';
 
 /**
  * D4: token-guarded, mechanized canary rollback (§3.2 / plan Task D4) —
  * the other half of the publish canary's round trip (see
  * app/api/canary/publish/route.ts for why an externally callable route
- * exists at all). Always rolls back to the version immediately before the
- * current latest (`rollbackTo(latest - 1)`), never a pointer rewind (§3.5) —
- * a NEW `publishes` row, re-materializing that prior content as `latest + 1`.
+ * exists at all).
  *
- * Requires at least 2 `publishes` rows to exist (a "previous" version to roll
- * back to); responds `409` otherwise rather than calling `rollbackTo` at all.
+ * Conditional rollback (amended 2026-07-18, stakeholder-approved). The
+ * original design called `rollbackTo(latest - 1)` positionally — but "the
+ * version right before latest" can be a real editor publish that landed
+ * concurrently with the canary run, not the canary's own prior content, and
+ * a positional rollback would silently revert it. The request body now
+ * carries `{ ifLatestIs: number }` — the `contentVersion` this same canary
+ * run's own `POST /api/canary/publish` call returned. Only when the current
+ * latest publish still equals that value (nothing has been published since)
+ * does this route roll back at all, via `rollbackTo(ifLatestIs - 1, ...)`
+ * (still never a pointer rewind, §3.5 — a new row). Otherwise something else
+ * is latest now (an editor, or a concurrent canary run) — the canary's
+ * `enabled: false` content was never player-visible in the first place, so
+ * there is nothing to undo: responds `{ skipped: true }` without touching
+ * `publishes` or calling `rollbackTo` at all.
+ *
+ * Still requires at least 2 `publishes` rows when the versions DO match (a
+ * "previous" version to roll back to exists); responds `409` in that case
+ * instead. A missing/invalid JSON body (no `ifLatestIs` integer) → `400`,
+ * checked after the token guard but before any DB read.
  */
 
-const CANARY_AUTHOR = 'canary@system';
-
-const CANARY_SESSION: Session = {
-  userId: 'canary',
-  email: CANARY_AUTHOR,
-  role: 'publisher',
-  sso: true,
-};
-
-/**
- * SHA-256 both sides before `timingSafeEqual` so a length mismatch — which
- * `timingSafeEqual` itself throws on for raw buffers of different length —
- * can never happen (both digests are always 32 bytes) and never leaks
- * anything about the provided token's length via which branch is taken.
- */
-function constantTimeEquals(a: string, b: string): boolean {
-  const bufA = createHash('sha256').update(a).digest();
-  const bufB = createHash('sha256').update(b).digest();
-  return timingSafeEqual(bufA, bufB);
-}
-
-function isAuthorized(request: Request, token: string): boolean {
-  const header = request.headers.get('authorization') ?? '';
-  const match = /^Bearer (.+)$/.exec(header);
-  if (match === null) return false;
-  const provided = match[1];
-  if (provided === undefined) return false;
-  return constantTimeEquals(provided, token);
+/** Narrows an untrusted parsed JSON body down to its `ifLatestIs` field, or `undefined` if absent/wrong-typed. */
+function parseIfLatestIs(body: unknown): number | undefined {
+  if (body === null || typeof body !== 'object') return undefined;
+  const value = (body as Record<string, unknown>).ifLatestIs;
+  return typeof value === 'number' && Number.isInteger(value) ? value : undefined;
 }
 
 /**
@@ -61,11 +52,36 @@ export function createHandler(db: Db, token: string, purge: PurgeClient) {
       return Response.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
+    let rawBody: unknown;
+    try {
+      rawBody = await request.json();
+    } catch {
+      return Response.json({ error: 'Missing or invalid JSON body.' }, { status: 400 });
+    }
+
+    const ifLatestIs = parseIfLatestIs(rawBody);
+    if (ifLatestIs === undefined) {
+      return Response.json(
+        { error: 'Missing or invalid "ifLatestIs" (expected an integer).' },
+        { status: 400 },
+      );
+    }
+
     const latestTwo = await db
       .select({ contentVersion: publishes.contentVersion })
       .from(publishes)
       .orderBy(desc(publishes.contentVersion))
       .limit(2);
+
+    const latest = latestTwo[0]?.contentVersion;
+
+    if (latest !== ifLatestIs) {
+      // Something else is latest now (an editor publish, or a concurrent
+      // canary run) — a positional rollback here would revert whatever
+      // superseded the canary instead of undoing the canary's own,
+      // never-visible content. Nothing to undo, so skip.
+      return Response.json({ skipped: true });
+    }
 
     if (latestTwo.length < 2) {
       return Response.json(
@@ -74,8 +90,7 @@ export function createHandler(db: Db, token: string, purge: PurgeClient) {
       );
     }
 
-    const latest = latestTwo[0]!.contentVersion;
-    const { contentVersion } = await rollbackTo(db, CANARY_SESSION, latest - 1, { purge });
+    const { contentVersion } = await rollbackTo(db, CANARY_SESSION, ifLatestIs - 1, { purge });
 
     return Response.json({ contentVersion });
   };
