@@ -1,0 +1,43 @@
+.key {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 8px;
+  border: none;
+  border-radius: 8px;
+  background: var(--wf-color-panel);
+  color: var(--wf-color-ink);
+  font-family: var(--wf-font-inter-family), system-ui, sans-serif;
+  font-weight: 600;
+  font-size: 1rem;
+  cursor: pointer;
+  /* Keypress animation (§ global constraints: 90ms, scale 0.92) — transform
+     only, token-driven; zeroed globally under prefers-reduced-motion via
+     styles/global.css. */
+  transition: transform var(--wf-motion-keypress) ease;
+}
+
+.key:active:not(:disabled) {
+  transform: scale(var(--wf-motion-keypress-scale));
+}
+
+.key:disabled {
+  cursor: default;
+}
+
+.key:focus-visible {
+  outline: 3px solid var(--wf-color-ink);
+  outline-offset: 2px;
+}
+
+.correct {
+  background: var(--wf-color-correct);
+  color: var(--wf-color-night);
+}
+
+.wrong {
+  opacity: 0.5;
+}
+
+.strike {
+  text-decoration: line-through;
+}

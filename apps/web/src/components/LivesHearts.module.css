@@ -1,0 +1,14 @@
+.hearts {
+  display: flex;
+  gap: 4px;
+  font-size: 1.5rem;
+  line-height: 1;
+}
+
+.filled {
+  color: var(--wf-color-wrong);
+}
+
+.empty {
+  color: var(--wf-color-panel);
+}

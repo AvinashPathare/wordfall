@@ -1,0 +1,14 @@
+.board {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 16px 12px;
+  padding: 8px;
+}
+
+.group {
+  display: inline-flex;
+  white-space: nowrap;
+  gap: 4px;
+}
