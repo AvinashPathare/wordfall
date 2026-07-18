@@ -6,7 +6,7 @@
     },
     "assert": {
       "assertions": {
-        "interactive": ["error", { "maxNumericValue": 2000 }]
+        "interactive": ["error", { "maxNumericValue": 2500 }]
       }
     },
     "upload": {

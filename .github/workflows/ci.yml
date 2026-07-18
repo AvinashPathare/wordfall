@@ -76,7 +76,13 @@ jobs:
       - name: Bundle size budget (size-limit)
         run: pnpm --filter @wordfall/web run size
 
-      - name: Lighthouse CI (interactive <= 2000ms)
+      # Budget raised 2000 -> 2500ms with G5 (stakeholder decision, 2026-07-18):
+      # the PWA manifest <link> costs ~150-300ms in Lighthouse's Lantern
+      # simulation (one extra discovered head request at mobile RTT), and the
+      # pre-G5 margin was ~48ms. 2500ms still blocks real regressions; the
+      # true 2.0s cold-start promise is enforced on reference hardware at the
+      # M3 gate, not via Lantern simulation.
+      - name: Lighthouse CI (interactive <= 2500ms)
         working-directory: apps/web
         run: npx @lhci/cli autorun
 
