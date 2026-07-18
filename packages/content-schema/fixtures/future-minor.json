@@ -1,7 +1,7 @@
 {
   "schemaVersion": "1.7",
   "contentVersion": 43,
-  "publishedAt": "2026-07-18T09:00Z",
+  "publishedAt": "2026-07-18T09:00:00Z",
   "config": {
     "maxWrong": 6,
     "newFancyField": "config-level unknown field, allowed via passthrough"

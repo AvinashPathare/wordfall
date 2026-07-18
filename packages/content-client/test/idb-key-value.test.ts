@@ -9,7 +9,7 @@ function buildSnapshot(contentVersion: number): ContentSnapshot {
   const raw = {
     schemaVersion: '1.0',
     contentVersion,
-    publishedAt: '2026-01-01T00:00Z',
+    publishedAt: '2026-01-01T00:00:00Z',
     config: { maxWrong: 6 },
     categories: [
       { id: 'cat-a', name: 'Category A', emoji: '🔵', color: '#123456', order: 1, enabled: true, locale: 'en' },

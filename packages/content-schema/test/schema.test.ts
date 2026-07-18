@@ -127,3 +127,99 @@ describe('fixtures self-check', () => {
     }
   });
 });
+
+describe('1.1 length caps and strict publishedAt (approved amendment)', () => {
+  it('rejects category id over 64 chars', () => {
+    const atCap = clone(valid) as any;
+    atCap.categories[0].id = 'x'.repeat(64);
+    expect(parseSnapshot(atCap)).not.toBeNull();
+
+    const overCap = clone(valid) as any;
+    overCap.categories[0].id = 'x'.repeat(65);
+    expect(parseSnapshot(overCap)).toBeNull();
+  });
+
+  it('rejects word id / categoryId over 64 chars', () => {
+    const idAtCap = clone(valid) as any;
+    idAtCap.words[0].id = 'x'.repeat(64);
+    expect(parseSnapshot(idAtCap)).not.toBeNull();
+
+    const idOverCap = clone(valid) as any;
+    idOverCap.words[0].id = 'x'.repeat(65);
+    expect(parseSnapshot(idOverCap)).toBeNull();
+
+    const categoryIdAtCap = clone(valid) as any;
+    categoryIdAtCap.words[0].categoryId = 'x'.repeat(64);
+    expect(parseSnapshot(categoryIdAtCap)).not.toBeNull();
+
+    const categoryIdOverCap = clone(valid) as any;
+    categoryIdOverCap.words[0].categoryId = 'x'.repeat(65);
+    expect(parseSnapshot(categoryIdOverCap)).toBeNull();
+  });
+
+  it('rejects emoji over 16 chars', () => {
+    const atCap = clone(valid) as any;
+    atCap.categories[0].emoji = 'x'.repeat(16);
+    expect(parseSnapshot(atCap)).not.toBeNull();
+
+    const overCap = clone(valid) as any;
+    overCap.categories[0].emoji = 'x'.repeat(17);
+    expect(parseSnapshot(overCap)).toBeNull();
+  });
+
+  it('rejects locale over 35 chars', () => {
+    const atCap = clone(valid) as any;
+    atCap.categories[0].locale = 'x'.repeat(35);
+    expect(parseSnapshot(atCap)).not.toBeNull();
+
+    const overCap = clone(valid) as any;
+    overCap.categories[0].locale = 'x'.repeat(36);
+    expect(parseSnapshot(overCap)).toBeNull();
+  });
+
+  it('rejects non-ISO publishedAt', () => {
+    const noSeconds = clone(valid) as any;
+    noSeconds.publishedAt = '2026-07-17T10:00Z';
+    expect(parseSnapshot(noSeconds)).toBeNull();
+  });
+
+  it('accepts publishedAt with seconds', () => {
+    const withSeconds = clone(valid) as any;
+    withSeconds.publishedAt = '2026-07-17T10:00:00Z';
+    expect(parseSnapshot(withSeconds)).not.toBeNull();
+  });
+
+  it('accepts publishedAt with milliseconds, for Date#toISOString compatibility (load-bearing for D2\'s materializer)', () => {
+    const withMillis = clone(valid) as any;
+    withMillis.publishedAt = '2026-07-17T10:00:00.000Z';
+    expect(parseSnapshot(withMillis)).not.toBeNull();
+  });
+
+  it('rejects more than 200 categories', () => {
+    const template = (valid as any).categories[0];
+
+    const atCap = clone(valid) as any;
+    atCap.categories = Array.from({ length: 200 }, (_, i) => ({ ...template, id: `${template.id}-${i}` }));
+    expect(parseSnapshot(atCap)).not.toBeNull();
+
+    const overCap = clone(valid) as any;
+    overCap.categories = Array.from({ length: 201 }, (_, i) => ({ ...template, id: `${template.id}-${i}` }));
+    expect(parseSnapshot(overCap)).toBeNull();
+  });
+
+  it('rejects more than 20000 words', () => {
+    const template = (valid as any).words[0];
+
+    const atCap = clone(valid) as any;
+    atCap.words = Array.from({ length: 20000 }, (_, i) => ({ ...template, id: `${template.id}-${i}` }));
+    expect(parseSnapshot(atCap)).not.toBeNull();
+
+    const overCap = clone(valid) as any;
+    overCap.words = Array.from({ length: 20001 }, (_, i) => ({ ...template, id: `${template.id}-${i}` }));
+    expect(parseSnapshot(overCap)).toBeNull();
+  });
+
+  it('still accepts future minor versions after 1.1 tightening', () => {
+    expect(parseSnapshot(futureMinor)).not.toBeNull();
+  });
+});

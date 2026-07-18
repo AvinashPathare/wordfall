@@ -8,13 +8,13 @@ import { z } from 'zod';
 export const WORD_TEXT_RE = /^[A-Za-z][A-Za-z '\-]{0,23}$/;
 
 export const categorySchema = z.object({
-  id: z.string().min(1),
+  id: z.string().min(1).max(64),
   name: z.string().min(1).max(40),
-  emoji: z.string().min(1),
+  emoji: z.string().min(1).max(16),
   color: z.string().regex(/^#[0-9A-Fa-f]{6}$/),
   order: z.number().int(),
   enabled: z.boolean(),
-  locale: z.string().default('en'),
+  locale: z.string().max(35).default('en'),
 });
 
 /**
@@ -28,8 +28,8 @@ function isNormalizedWhitespace(text: string): boolean {
 }
 
 export const wordSchema = z.object({
-  id: z.string().min(1),
-  categoryId: z.string().min(1),
+  id: z.string().min(1).max(64),
+  categoryId: z.string().min(1).max(64),
   text: z
     .string()
     .min(2)
@@ -46,10 +46,15 @@ export const wordSchema = z.object({
 export const contentSnapshotSchema = z.object({
   schemaVersion: z.string().regex(/^\d+\.\d+$/),
   contentVersion: z.number().int().positive(),
-  publishedAt: z.string(),
+  // `.datetime()` does the real calendar/format (and UTC-`Z`-only) validation;
+  // zod 4 leaves seconds optional by default, so the regex adds the
+  // seconds-presence requirement this amendment calls for. Fractional seconds
+  // stay optional — D2's materializer stamps this via `toISOString()`, which
+  // always emits milliseconds (e.g. `...T10:00:00.000Z`).
+  publishedAt: z.string().datetime().regex(/T\d{2}:\d{2}:\d{2}/, 'publishedAt must include seconds'),
   config: z.object({ maxWrong: z.number().int().min(1).max(10).default(6) }).passthrough(),
-  categories: z.array(categorySchema),
-  words: z.array(wordSchema),
+  categories: z.array(categorySchema).max(200),
+  words: z.array(wordSchema).max(20000),
 });
 
 export type ContentSnapshot = z.infer<typeof contentSnapshotSchema>;
