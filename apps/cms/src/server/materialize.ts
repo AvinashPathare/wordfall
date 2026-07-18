@@ -127,6 +127,21 @@ function sortKeysDeep(value: unknown): unknown {
 }
 
 /**
+ * Deterministically re-serializes an already-validated `ContentSnapshot` into
+ * its canonical `body` text plus that body's `sha256` — the exact
+ * serialization path `materialize` itself uses. Exported so D3's `rollbackTo`
+ * can re-stamp a stored snapshot's `contentVersion`/`publishedAt` and produce
+ * a self-consistent `body`/`sha256` pair without duplicating this logic (and
+ * without byte-copying the prior version's stored body, whose embedded
+ * `contentVersion` would then be wrong).
+ */
+export function serializeSnapshot(snapshot: ContentSnapshot): { body: string; sha256: string } {
+  const body = stableStringify(snapshot);
+  const sha256 = createHash('sha256').update(body).digest('hex');
+  return { body, sha256 };
+}
+
+/**
  * Turns fetched category/word rows plus publish metadata into a validated,
  * deterministically-serialized `ContentSnapshot`. Categories sort by
  * `sortOrder`; words sort by `(categoryId, id)` — canonical orders chosen so
@@ -158,7 +173,7 @@ export function materialize(input: MaterializeInput, opts: MaterializeOptions = 
     throw new MaterializeError('schema', 'Materialized payload failed parseSnapshot validation.');
   }
 
-  const body = stableStringify(snapshot);
+  const { body, sha256 } = serializeSnapshot(snapshot);
   const bytesGzipped = gzipSync(Buffer.from(body)).length;
   const budget = checkBudget(bytesGzipped, opts.budgetBytes ?? BUDGET_BYTES);
 
@@ -168,8 +183,6 @@ export function materialize(input: MaterializeInput, opts: MaterializeOptions = 
       `Materialized payload is ${budget.kb.toFixed(2)} KB gzipped, over the ${budget.limitKb.toFixed(2)} KB budget.`,
     );
   }
-
-  const sha256 = createHash('sha256').update(body).digest('hex');
 
   return { snapshot, body, sha256 };
 }

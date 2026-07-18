@@ -45,12 +45,22 @@ describe('drizzle schema + PGlite migrations', () => {
 
     const [first] = await db
       .insert(publishes)
-      .values({ payload: { schemaVersion: '1.1' }, payloadSha: 'sha-1', publishedBy: 'admin@example.com' })
+      .values({
+        payload: { schemaVersion: '1.1' },
+        payloadBody: '{"schemaVersion":"1.1"}',
+        payloadSha: 'sha-1',
+        publishedBy: 'admin@example.com',
+      })
       .returning();
 
     const [second] = await db
       .insert(publishes)
-      .values({ payload: { schemaVersion: '1.1' }, payloadSha: 'sha-2', publishedBy: 'admin@example.com' })
+      .values({
+        payload: { schemaVersion: '1.1' },
+        payloadBody: '{"schemaVersion":"1.1"}',
+        payloadSha: 'sha-2',
+        publishedBy: 'admin@example.com',
+      })
       .returning();
 
     expect(first?.contentVersion).toBeDefined();

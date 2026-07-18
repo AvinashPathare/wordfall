@@ -51,6 +51,10 @@ export const publishes = pgTable('publishes', {
   contentVersion: serial('content_version').primaryKey(),
   changesetId: integer('changeset_id').references(() => changesets.id),
   payload: jsonb('payload').notNull(),
+  // Exact stable-serialized JSON text sha'd into `payloadSha` at publish time
+  // (Task D3). Stored verbatim so `GET /v1/content` can serve it byte-for-byte
+  // without re-serializing `payload` (which would risk drift from the sha).
+  payloadBody: text('payload_body').notNull(),
   payloadSha: text('payload_sha').notNull(),
   publishedBy: text('published_by').notNull(),
   publishedAt: timestamp('published_at', { withTimezone: true }).notNull().defaultNow(),

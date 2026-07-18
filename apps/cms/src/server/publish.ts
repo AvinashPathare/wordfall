@@ -1,0 +1,189 @@
+import { desc, eq } from 'drizzle-orm';
+import { auditLog, categories, changesets, publishes, words } from '../../drizzle/schema';
+import type { Db } from './db';
+import { HttpError, requireRole } from './guards';
+import { MaterializeError, materialize, serializeSnapshot } from './materialize';
+import type { ContentSnapshot } from '@wordfall/content-schema';
+import { parseSnapshot } from '@wordfall/content-schema';
+import type { Session } from './session';
+
+/**
+ * D3: transactional publish + rollback (§3.5 / plan Task D3). Both entry
+ * points are publisher-guarded, write exactly one new `publishes` row inside
+ * a single `db.transaction`, and fire the CDN purge only after that
+ * transaction has committed — a rejected/invalid payload therefore leaves
+ * zero rows behind (guard failures don't even open a transaction; a
+ * `MaterializeError` inside one rolls it back).
+ */
+
+export const CONTENT_PATH = '/v1/content';
+
+/** Fires a CDN purge for `path` (D4/CP1 wire the real Cloudflare client; tests inject a fake). */
+export type PurgeClient = (path: string) => Promise<void>;
+
+export interface PublishDeps {
+  purge: PurgeClient;
+  /** Injectable clock (tests only); defaults to `() => new Date()`. */
+  now?: () => Date;
+}
+
+/**
+ * CMS-managed publish config stamped into every materialized snapshot.
+ * Workstream E owns a real config table/UI for this; until then these are
+ * fixed values (not invented DB state) — see plan Task D3 interfaces.
+ */
+const PUBLISH_CONFIG = { maxWrong: 6, minSupportedSchema: '1.0', killSwitch: false };
+
+/** `"v<contentVersion>-<sha256[0..8] of body>"` per §3.5 — the one place this format is built. */
+export function etagFor(contentVersion: number, sha256: string): string {
+  return `"v${contentVersion}-${sha256.slice(0, 8)}"`;
+}
+
+async function nextContentVersion(tx: Db): Promise<number> {
+  const [latest] = await tx
+    .select({ contentVersion: publishes.contentVersion })
+    .from(publishes)
+    .orderBy(desc(publishes.contentVersion))
+    .limit(1);
+  return (latest?.contentVersion ?? 0) + 1;
+}
+
+/**
+ * Publisher-guarded publish. Reads the current `categories`/`words` table
+ * state, materializes + validates it (schema + budget gates; the fuller E5
+ * `validateChangeset` gate slots in front of this later — see plan Task D3
+ * scope note), inserts the new immutable `publishes` row, marks `changesetId`
+ * published, and writes an audit row — all inside one transaction. The
+ * `changesetId` row is this publish's trigger/audit anchor; the CURRENT table
+ * state (not the changeset's patches) is what gets materialized, because
+ * changeset-item PATCH APPLICATION is Workstream E6, not this task.
+ * `purge('/v1/content')` fires only once that transaction has committed.
+ */
+export async function publishChangeset(
+  db: Db,
+  session: Session | null,
+  changesetId: number,
+  deps: PublishDeps,
+): Promise<{ contentVersion: number; etag: string }> {
+  const actor = requireRole(session, 'publisher');
+
+  const result = await db.transaction(async (tx) => {
+    const [categoryRows, wordRows, contentVersion] = await Promise.all([
+      tx.select().from(categories),
+      tx.select().from(words),
+      nextContentVersion(tx),
+    ]);
+
+    const publishedAtDate = deps.now?.() ?? new Date();
+    const publishedAt = publishedAtDate.toISOString();
+
+    const { snapshot, body, sha256 } = materialize({
+      categories: categoryRows,
+      words: wordRows,
+      config: PUBLISH_CONFIG,
+      contentVersion,
+      publishedAt,
+    });
+
+    const [row] = await tx
+      .insert(publishes)
+      .values({
+        changesetId,
+        payload: snapshot,
+        payloadBody: body,
+        payloadSha: sha256,
+        publishedBy: actor.email,
+        publishedAt: publishedAtDate,
+      })
+      .returning();
+    if (!row) throw new Error('publishChangeset: insert into publishes returned no row');
+
+    await tx.update(changesets).set({ status: 'published' }).where(eq(changesets.id, changesetId));
+
+    await tx.insert(auditLog).values({
+      actor: actor.email,
+      action: 'publish',
+      entity: `publishes:${row.contentVersion}`,
+      after: snapshot,
+    });
+
+    return { contentVersion: row.contentVersion, etag: etagFor(row.contentVersion, sha256) };
+  });
+
+  await deps.purge(CONTENT_PATH);
+
+  return result;
+}
+
+/**
+ * Publisher-guarded rollback (F-CMS-07 / §3.5: "never a pointer rewind").
+ * Reads immutable `publishes` row K, re-stamps its stored snapshot with a
+ * NEW `contentVersion` (`N+1`, `N` = current max) and a fresh `publishedAt`,
+ * then re-serializes via `serializeSnapshot` (materialize's own serialization
+ * path) so the new row's `payloadBody`/`payloadSha` are self-consistent with
+ * the re-stamped snapshot — never a byte-copy of K's stored body, which would
+ * embed the wrong `contentVersion`. Inserts the new row, writes an
+ * `action: 'rollback'` audit row, then purges — same transactional shape as
+ * `publishChangeset`.
+ */
+export async function rollbackTo(
+  db: Db,
+  session: Session | null,
+  version: number,
+  deps: PublishDeps,
+): Promise<{ contentVersion: number; etag: string }> {
+  const actor = requireRole(session, 'publisher');
+
+  const result = await db.transaction(async (tx) => {
+    const [target] = await tx.select().from(publishes).where(eq(publishes.contentVersion, version));
+    if (!target) {
+      throw new HttpError(404, `No publishes row for content version ${version}.`);
+    }
+
+    const contentVersion = await nextContentVersion(tx);
+    const publishedAtDate = deps.now?.() ?? new Date();
+    const publishedAt = publishedAtDate.toISOString();
+
+    const candidate = {
+      ...(target.payload as ContentSnapshot),
+      contentVersion,
+      publishedAt,
+    };
+    const snapshot = parseSnapshot(candidate);
+    if (!snapshot) {
+      throw new MaterializeError(
+        'schema',
+        `Rollback candidate re-stamped from version ${version} failed parseSnapshot validation.`,
+      );
+    }
+
+    const { body, sha256 } = serializeSnapshot(snapshot);
+
+    const [row] = await tx
+      .insert(publishes)
+      .values({
+        changesetId: null,
+        payload: snapshot,
+        payloadBody: body,
+        payloadSha: sha256,
+        publishedBy: actor.email,
+        publishedAt: publishedAtDate,
+      })
+      .returning();
+    if (!row) throw new Error('rollbackTo: insert into publishes returned no row');
+
+    await tx.insert(auditLog).values({
+      actor: actor.email,
+      action: 'rollback',
+      entity: `publishes:${row.contentVersion}`,
+      before: target.payload,
+      after: snapshot,
+    });
+
+    return { contentVersion: row.contentVersion, etag: etagFor(row.contentVersion, sha256) };
+  });
+
+  await deps.purge(CONTENT_PATH);
+
+  return result;
+}

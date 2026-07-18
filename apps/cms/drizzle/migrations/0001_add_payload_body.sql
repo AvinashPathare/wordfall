@@ -1,0 +1,1 @@
+ALTER TABLE "publishes" ADD COLUMN "payload_body" text NOT NULL;
