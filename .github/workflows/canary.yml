@@ -18,6 +18,17 @@ on:
     - cron: '17 * * * *'
   workflow_dispatch:
 
+# A manual `workflow_dispatch` run must never overlap the hourly schedule (or
+# another manual run) — a concurrent publish/rollback pair racing the
+# scheduled one is exactly the kind of interleaving D4's conditional rollback
+# (apps/cms/app/api/canary/rollback/route.ts) already has to tolerate; not
+# overlapping in the first place shrinks how often that path is exercised at
+# all. `cancel-in-progress: false` queues the newer run instead of killing an
+# in-flight publish/rollback pair mid-flight, which would be worse.
+concurrency:
+  group: canary
+  cancel-in-progress: false
+
 jobs:
   canary:
     name: publish canary

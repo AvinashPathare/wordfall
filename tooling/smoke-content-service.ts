@@ -16,8 +16,15 @@ import { pathToFileURL } from 'node:url';
 
 export const CONTENT_PATH = '/v1/content';
 
-/** `"v<contentVersion>-<sha256[0..8]>"` — the exact §3.5 ETag shape, quotes included. */
-const ETAG_RE = /^"v\d+-[0-9a-f]{8}"$/;
+/**
+ * `"v<contentVersion>-<sha256[0..8]>"` — the exact §3.5 ETag shape, quotes
+ * included, with an optional leading `W/` tolerated: a CDN (Cloudflare) may
+ * rewrite a strong ETag to a weak one when it recompresses the response on
+ * the way through. The origin's own comparison (`app/v1/content/route.ts`,
+ * frozen §3.5) is untouched — this tolerance is smoke-script-only, checking
+ * the shape of whatever the edge actually served.
+ */
+const ETAG_RE = /^(W\/)?"v\d+-[0-9a-f]{8}"$/;
 
 export interface SmokeResult {
   ok: boolean;

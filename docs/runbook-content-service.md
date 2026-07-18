@@ -24,21 +24,23 @@ env — never commit it here or anywhere else in the repo.
 ## 2. Provision Railway (hosting)
 
 1. Create a new Railway service from this repository, with the service's
-   **Root Directory** setting = `apps/cms` (not the monorepo root). Railway
-   discovers `railway.json` inside that root directory, so it reads
-   `apps/cms/railway.json` and drives the build/deploy config from it:
-   - `build.buildCommand`: `pnpm install && pnpm --filter @wordfall/cms exec next build`
-   - `deploy.startCommand`: `next start`
+   **Root Directory** setting = `/` (the monorepo root — **not** `apps/cms`).
+   Root Directory scopes the entire build context Railway hands to Nixpacks;
+   pointing it at `apps/cms` cuts that context off from `pnpm-workspace.yaml`
+   and `packages/*`/`tooling`, so any `workspace:*` install (every internal
+   package this app depends on) fails.
+2. Because Root Directory is the monorepo root, `railway.json` no longer sits
+   next to it — set the service's **Config File Path** (Railway's
+   config-as-code setting) to `apps/cms/railway.json` so Railway still reads
+   that file's build/deploy config:
+   - `build.buildCommand`: `pnpm install --frozen-lockfile && pnpm --filter @wordfall/cms exec next build`
+   - `deploy.startCommand`: `pnpm --filter @wordfall/cms exec next start`
    - `deploy.healthcheckPath`: `/health` (served by `apps/cms/app/health/route.ts`)
-2. Both commands work correctly with cwd = `apps/cms`: `pnpm install` and
-   `pnpm --filter @wordfall/cms exec next build` each resolve the monorepo
-   workspace root themselves (pnpm walks up from cwd looking for
-   `pnpm-workspace.yaml`, so it finds and installs/builds the whole workspace
-   regardless of which subdirectory it was invoked from) — and because cwd is
-   `apps/cms`, the subsequent bare `next start` correctly resolves against
-   `apps/cms/.next`, the build output the `buildCommand` above just produced.
+   Both commands now run with cwd = the repo root, so they explicitly scope
+   to `@wordfall/cms` via `pnpm --filter` rather than relying on cwd already
+   being `apps/cms` (the old, broken assumption) to pick the right package.
 3. Set the service's environment variables (**names** only — see the full
-   manifest in §5; do not paste real values into any repo file):
+   manifest in §7; do not paste real values into any repo file):
    - `DATABASE_URL` — the Neon `staging` branch connection string from §1.
    - `AUTH_SECRET` — placeholder for now; Auth.js SSO is wired for real in
      Workstream E1. Generate a random secret (e.g. `openssl rand -base64 32`)
@@ -48,6 +50,11 @@ env — never commit it here or anywhere else in the repo.
      random token (e.g. `openssl rand -hex 32`) and store it directly in
      Railway; the same value is later set as a GitHub Actions secret at CP2.
 4. Deploy. Confirm `GET https://<staging-host>/health` returns `{ "ok": true }`.
+
+   **Contingency:** if the build fails unable to find `pnpm-workspace.yaml`
+   (or any `workspace:*` package fails to resolve), the Root Directory is
+   wrongly set to a subdirectory (e.g. `apps/cms`) instead of the repo root —
+   fix step 1 above.
 
 ## 3. Run migrations against staging
 
@@ -105,6 +112,25 @@ Confirm `GET https://<staging-host>/v1/content` now returns `200` with an
    `POST /zones/{zone_id}/purge_cache` for `/v1/content` after each publish.
    Store it wherever that client's deployment env lives; its name is in the
    manifest below for planning purposes even though no code reads it yet.
+4. Disable on-the-fly recompression (or enable "respect strong ETags") for
+   the `/v1/content` path. Cloudflare may otherwise rewrite the origin's
+   strong ETag to a weak one (`W/"..."`) when it recompresses the response,
+   which is harmless for `tooling/smoke-content-service.ts` (its ETag-shape
+   check tolerates an optional `W/` prefix) but breaks conditional requests
+   if the edge itself ever compares ETags loosely — keep this path exempt so
+   304s stay correct end-to-end.
+
+**CDN purge note (CP1/CP2 caveat):** the purge client wired through
+`PublishDeps.purge` is a committed no-op (`defaultPurge` in the content/canary
+routes) until the I-series Cloudflare purge task ("I1/I2 — Cloudflare purge
+client + publish retry idempotency + publishes retention") wires the real
+one. Consequence today: after CP1, cache expiry (`max-age=300`, step 2 above)
+is the ONLY propagation mechanism — worst case, a publish takes up to
+`300s + poll interval` to become observable at the edge. That's still inside
+the 5-minute canary budget, but with zero headroom. CP2 green proves
+end-to-end publish→observe latency under cache-expiry semantics, NOT purge
+semantics — don't read it as proof the purge path works, because there isn't
+one yet.
 
 ## 6. Run the smoke script
 
@@ -115,9 +141,12 @@ SMOKE_BASE_URL=https://<staging-host> pnpm exec tsx tooling/smoke-content-servic
 ```
 
 Asserts, against the live staging URL: `200` with an `ETag` matching
-`^"v\d+-[0-9a-f]{8}"$`, `Cache-Control` containing `max-age=300`, and a `304`
-on replay with `If-None-Match`. Exits non-zero on any failure — treat a
-non-zero exit as "staging is not ready," not as something to route around.
+`^(W\/)?"v\d+-[0-9a-f]{8}"$` (the leading `W/` is tolerated — see the
+Cloudflare recompression note in §5 — the origin's own comparison is
+unaffected), `Cache-Control` containing `max-age=300`, and a `304` on replay
+with `If-None-Match` echoing back exactly the ETag received. Exits non-zero
+on any failure — treat a non-zero exit as "staging is not ready," not as
+something to route around.
 
 ## 7. Env-var name manifest (names only — no values, ever)
 
@@ -129,6 +158,20 @@ non-zero exit as "staging is not ready," not as something to route around.
 | `CLOUDFLARE_ZONE_ID` | Wherever the purge client's deployment env lives (D4/I-series) | §5 |
 | `CLOUDFLARE_PURGE_TOKEN` | Wherever the purge client's deployment env lives (D4/I-series) | §5 |
 | `SMOKE_BASE_URL` | Operator's local shell only (not a deployed service's env) | §6 |
+| `CANARY_BASE_URL` | GitHub Actions repo secret | §8 (CP2) |
+
+## 8. CP2 note (canary armed)
+
+Once CP1 (§1–§6) is green, CP2 is: set the `CANARY_BASE_URL` (the staging
+host from §2, e.g. `https://<staging-host>`) and `CANARY_TOKEN` (§2, step 3)
+repo secrets in GitHub Actions, then confirm one green run of the
+already-shipped `.github/workflows/canary.yml` (Actions tab) — the workflow
+itself needs no code change; enabling it is purely a secrets/stakeholder
+action (plan Task D4). `CANARY_BASE_URL` is read only by
+`tooling/canary.ts`'s CLI entrypoint (`main()`), never by app code. As noted
+in §5's CDN purge caveat: a green CP2 run proves publish→observe latency
+under today's cache-expiry semantics, not purge semantics — that distinction
+still holds once the canary is continuously scheduled.
 
 ## Rollback
 

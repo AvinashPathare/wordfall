@@ -25,6 +25,31 @@ describe('runSmoke', () => {
     expect(result).toEqual({ ok: true, failures: [] });
   });
 
+  it('passes: a weak ETag (CDN-recompressed, "W/" prefix) is accepted and echoed back exactly on 304 replay', async () => {
+    // Cloudflare (and other CDNs) may rewrite a strong ETag to a weak one
+    // when it recompresses the response — the shape assertion must tolerate
+    // that, and the replay must echo back exactly what the CDN sent, not a
+    // stripped/normalized version of it.
+    const weakEtag = 'W/"v3-abcdef12"';
+    const first = new Response('{"contentVersion":3}', {
+      status: 200,
+      headers: { ETag: weakEtag, 'Cache-Control': 'public, max-age=300', 'Content-Type': 'application/json' },
+    });
+    const second = new Response(null, { status: 304, headers: { ETag: weakEtag } });
+    const requestedIfNoneMatch: (string | null)[] = [];
+    let calls = 0;
+    const fetchFn: typeof fetch = async (_input, init) => {
+      calls += 1;
+      requestedIfNoneMatch.push((init?.headers as Record<string, string> | undefined)?.['If-None-Match'] ?? null);
+      return calls === 1 ? first : second;
+    };
+
+    const result = await runSmoke('https://staging.example.com', fetchFn);
+
+    expect(result).toEqual({ ok: true, failures: [] });
+    expect(requestedIfNoneMatch[1]).toBe(weakEtag);
+  });
+
   it('joins baseUrl and CONTENT_PATH without a double slash', async () => {
     const etag = '"v1-00000000"';
     const requested: string[] = [];

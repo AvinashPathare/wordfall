@@ -10,21 +10,17 @@
  * later workstream).
  *
  * Usage:
- *   node --experimental-strip-types tooling/generate-seed.ts [baseUrl]
- *   CONTENT_BASE_URL=https://content.example.com node --experimental-strip-types tooling/generate-seed.ts
+ *   pnpm exec tsx tooling/generate-seed.ts [baseUrl]
+ *   CONTENT_BASE_URL=https://content.example.com pnpm exec tsx tooling/generate-seed.ts
  *
- * NOTE: as of this writing, running the line above via plain `node
- * --experimental-strip-types` fails with ERR_MODULE_NOT_FOUND — a pre-existing
- * issue in `@wordfall/content-schema`'s `src/index.ts` (Task C1), whose
- * relative re-exports (e.g. `from './schema'`) omit the `.ts` extension that
- * Node's native type-stripping loader requires (unlike the `moduleResolution:
- * bundler` resolution vitest/tsc use elsewhere in this repo, which allows
- * extensionless imports). `generateSeed` itself is fully covered by
- * `generate-seed.test.ts` under vitest, where this doesn't apply. Whichever
- * task wires this script into a real build (Workstream D) will need to either
- * fix content-schema's extensionless exports or run this through a
- * bundler-resolution runner (e.g. `tsx`) instead of raw `node
- * --experimental-strip-types`.
+ * NOTE: run via `tsx` (ADR 0001), not plain `node --experimental-strip-types`
+ * — the latter fails with ERR_MODULE_NOT_FOUND, a pre-existing issue in
+ * `@wordfall/content-schema`'s `src/index.ts` (Task C1), whose relative
+ * re-exports (e.g. `from './schema'`) omit the `.ts` extension that Node's
+ * native type-stripping loader requires (unlike the `moduleResolution:
+ * bundler` resolution vitest/tsc — and tsx — use elsewhere in this repo,
+ * which allows extensionless imports). `generateSeed` itself is fully
+ * covered by `generate-seed.test.ts` under vitest, where this doesn't apply.
  *
  * Fails the build (non-zero exit) on network error, a non-2xx response, an
  * unparseable body, or a schema-invalid payload (`parseSnapshot` → `null`).
