@@ -13,7 +13,19 @@ export function startRound(word: { id: string; text: string }, config?: { maxWro
 }
 
 export function guessLetter(state: RoundState, rawLetter: string): GuessResult {
+  if (state.status !== 'playing') {
+    return { state, outcome: 'ignored' };
+  }
+
   const letter = rawLetter.toUpperCase();
+  if (!/^[A-Z]$/.test(letter)) {
+    return { state, outcome: 'ignored' };
+  }
+
+  if (state.guessed.includes(letter)) {
+    return { state, outcome: 'duplicate' };
+  }
+
   const isMatch = (cell: Cell): boolean => cell.kind === 'letter' && cell.char === letter;
   const words = state.words.map(group =>
     group.map(cell => (isMatch(cell) ? { ...cell, revealed: true } : cell)),
@@ -28,8 +40,14 @@ export function guessLetter(state: RoundState, rawLetter: string): GuessResult {
     };
   }
 
+  const wrongGuesses = [...state.wrongGuesses, letter];
+  const lost = wrongGuesses.length >= state.maxWrong;
   return {
-    state: { ...state, words, guessed: [...state.guessed, letter], wrongGuesses: [...state.wrongGuesses, letter] },
+    state: { ...state, words, guessed: [...state.guessed, letter], wrongGuesses, status: lost ? 'lost' : state.status },
     outcome: 'wrong',
   };
+}
+
+export function remainingLives(state: RoundState): number {
+  return state.maxWrong - state.wrongGuesses.length;
 }
