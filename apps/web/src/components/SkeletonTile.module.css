@@ -1,0 +1,21 @@
+.skeleton {
+  min-height: 120px;
+  border-radius: 16px;
+  background: var(--wf-color-panel);
+  animation: shimmer 1.2s ease-in-out infinite;
+}
+
+/* CSS-only shimmer: opacity only (transform/opacity per the motion
+   constraint) — the global `prefers-reduced-motion: reduce` kill switch in
+   src/styles/global.css zeroes this animation's duration everywhere, so no
+   per-component reduced-motion override is needed here. */
+@keyframes shimmer {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+
+  50% {
+    opacity: 1;
+  }
+}

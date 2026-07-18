@@ -1,0 +1,57 @@
+/* Shared grid container for both the loading (SkeletonTile) and ready
+   (CategoryTile) states of the Categories screen — kept here rather than as
+   a separate screen-level stylesheet so both states lay out identically. */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 16px;
+  padding: 24px 16px;
+}
+
+@media (min-width: 600px) {
+  .grid {
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  }
+}
+
+.tile {
+  display: flex;
+  min-height: 44px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px 16px;
+  border: 2px solid var(--category);
+  border-radius: 16px;
+  background: var(--wf-color-panel);
+  color: var(--wf-color-ink);
+  box-shadow: 0 0 16px 0 var(--category);
+  cursor: pointer;
+  transition:
+    transform var(--wf-motion-transition-max) ease,
+    box-shadow var(--wf-motion-transition-max) ease;
+}
+
+.tile:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 0 22px 2px var(--category);
+}
+
+.tile:focus-visible {
+  outline: 3px solid var(--wf-color-gold);
+  outline-offset: 3px;
+}
+
+.emoji {
+  font-size: 2.5rem;
+  line-height: 1;
+}
+
+.name {
+  margin: 0;
+  font-family: var(--wf-font-fredoka-family), system-ui, sans-serif;
+  font-weight: 600;
+  font-size: 1.1rem;
+  text-align: center;
+}

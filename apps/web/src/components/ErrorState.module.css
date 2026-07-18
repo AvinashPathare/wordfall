@@ -1,0 +1,42 @@
+.errorState {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  margin: 24px 16px;
+  padding: 32px 24px;
+  border-radius: 16px;
+  background: var(--wf-color-panel);
+  color: var(--wf-color-ink);
+  text-align: center;
+}
+
+.message {
+  margin: 0;
+  font-family: var(--wf-font-inter-family), system-ui, sans-serif;
+  font-size: 1rem;
+}
+
+.retryButton {
+  min-width: 120px;
+  min-height: 44px;
+  padding: 10px 28px;
+  border: none;
+  border-radius: 999px;
+  background: var(--wf-color-gold);
+  color: var(--wf-color-night);
+  font-family: var(--wf-font-fredoka-family), system-ui, sans-serif;
+  font-weight: 600;
+  font-size: 1rem;
+  cursor: pointer;
+  transition: transform var(--wf-motion-transition-max) ease;
+}
+
+.retryButton:hover {
+  transform: scale(1.03);
+}
+
+.retryButton:focus-visible {
+  outline: 3px solid var(--wf-color-ink);
+  outline-offset: 3px;
+}
