@@ -1,0 +1,46 @@
+{
+  "schemaVersion": "2.0",
+  "contentVersion": 43,
+  "publishedAt": "2026-07-18T09:00Z",
+  "config": {
+    "maxWrong": 6
+  },
+  "categories": [
+    {
+      "id": "animals",
+      "name": "Animals",
+      "emoji": "🐾",
+      "color": "#4ADE80",
+      "order": 1,
+      "enabled": true,
+      "locale": "en"
+    },
+    {
+      "id": "sports",
+      "name": "Sports",
+      "emoji": "⚽",
+      "color": "#FFB627",
+      "order": 2,
+      "enabled": true,
+      "locale": "en"
+    }
+  ],
+  "words": [
+    {
+      "id": "animals-001",
+      "categoryId": "animals",
+      "text": "ELEPHANT",
+      "hint": "The largest land animal, known for its trunk",
+      "difficulty": "easy",
+      "enabled": true
+    },
+    {
+      "id": "sports-001",
+      "categoryId": "sports",
+      "text": "BASKETBALL",
+      "hint": "Played with a hoop and an orange ball",
+      "difficulty": "easy",
+      "enabled": true
+    }
+  ]
+}

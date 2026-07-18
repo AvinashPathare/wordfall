@@ -1,0 +1,50 @@
+{
+  "schemaVersion": "1.7",
+  "contentVersion": 43,
+  "publishedAt": "2026-07-18T09:00Z",
+  "config": {
+    "maxWrong": 6,
+    "newFancyField": "config-level unknown field, allowed via passthrough"
+  },
+  "newFancyField": "snapshot-level unknown field, must be stripped",
+  "categories": [
+    {
+      "id": "animals",
+      "name": "Animals",
+      "emoji": "🐾",
+      "color": "#4ADE80",
+      "order": 1,
+      "enabled": true,
+      "locale": "en",
+      "newFancyField": "category-level unknown field, must be stripped"
+    },
+    {
+      "id": "sports",
+      "name": "Sports",
+      "emoji": "⚽",
+      "color": "#FFB627",
+      "order": 2,
+      "enabled": true,
+      "locale": "en"
+    }
+  ],
+  "words": [
+    {
+      "id": "animals-001",
+      "categoryId": "animals",
+      "text": "ELEPHANT",
+      "hint": "The largest land animal, known for its trunk",
+      "difficulty": "easy",
+      "enabled": true,
+      "newFancyField": "word-level unknown field, must be stripped"
+    },
+    {
+      "id": "sports-001",
+      "categoryId": "sports",
+      "text": "BASKETBALL",
+      "hint": "Played with a hoop and an orange ball",
+      "difficulty": "easy",
+      "enabled": true
+    }
+  ]
+}

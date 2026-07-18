@@ -1,0 +1,24 @@
+{
+  "schemaVersion": "1.0",
+  "contentVersion": 42,
+  "publishedAt": "2026-07-17T10:00Z",
+  "config": {
+    "maxWrong": 6
+  },
+  "categories": [
+    {
+      "id": "animals",
+      "name": "Animals",
+      "emoji": "🐾",
+      "color": "#4ADE80",
+      "order": 1,
+      "enabled": true,
+      "locale": "en"
+    },
+    {
+      "id": "sports",
+      "name": "Sports",
+      "emoji": "⚽",
+      "color": "#FFB627",
+      "order": 2,
+      "enabled": tr

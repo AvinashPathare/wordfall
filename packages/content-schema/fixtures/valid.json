@@ -1,0 +1,113 @@
+{
+  "schemaVersion": "1.0",
+  "contentVersion": 42,
+  "publishedAt": "2026-07-17T10:00Z",
+  "config": {
+    "maxWrong": 6
+  },
+  "categories": [
+    {
+      "id": "animals",
+      "name": "Animals",
+      "emoji": "🐾",
+      "color": "#4ADE80",
+      "order": 1,
+      "enabled": true,
+      "locale": "en"
+    },
+    {
+      "id": "sports",
+      "name": "Sports",
+      "emoji": "⚽",
+      "color": "#FFB627",
+      "order": 2,
+      "enabled": true,
+      "locale": "en"
+    },
+    {
+      "id": "movies",
+      "name": "Movies",
+      "emoji": "🎬",
+      "color": "#A78BFA",
+      "order": 3,
+      "enabled": true,
+      "locale": "en"
+    },
+    {
+      "id": "things",
+      "name": "Things",
+      "emoji": "🧩",
+      "color": "#38BDF8",
+      "order": 4,
+      "enabled": true,
+      "locale": "en"
+    },
+    {
+      "id": "food",
+      "name": "Food",
+      "emoji": "🍔",
+      "color": "#FB7185",
+      "order": 5,
+      "enabled": true,
+      "locale": "en"
+    }
+  ],
+  "words": [
+    {
+      "id": "movies-007",
+      "categoryId": "movies",
+      "text": "STAR WARS",
+      "hint": "A galaxy far, far away",
+      "difficulty": "easy",
+      "enabled": true
+    },
+    {
+      "id": "movies-008",
+      "categoryId": "movies",
+      "text": "SPIDER-MAN",
+      "hint": "Bitten by a radioactive spider",
+      "difficulty": "easy",
+      "enabled": true
+    },
+    {
+      "id": "movies-009",
+      "categoryId": "movies",
+      "text": "WALL-E",
+      "hint": "A trash-compacting robot falls in love",
+      "difficulty": "medium",
+      "enabled": true
+    },
+    {
+      "id": "animals-001",
+      "categoryId": "animals",
+      "text": "ELEPHANT",
+      "hint": "The largest land animal, known for its trunk",
+      "difficulty": "easy",
+      "enabled": true
+    },
+    {
+      "id": "sports-001",
+      "categoryId": "sports",
+      "text": "BASKETBALL",
+      "hint": "Played with a hoop and an orange ball",
+      "difficulty": "easy",
+      "enabled": true
+    },
+    {
+      "id": "things-001",
+      "categoryId": "things",
+      "text": "UMBRELLA",
+      "hint": "Keeps you dry when it rains",
+      "difficulty": "medium",
+      "enabled": true
+    },
+    {
+      "id": "food-001",
+      "categoryId": "food",
+      "text": "PIZZA",
+      "hint": "An Italian dish topped with cheese",
+      "difficulty": "easy",
+      "enabled": true
+    }
+  ]
+}

@@ -1,0 +1,75 @@
+import { z } from 'zod';
+
+/**
+ * Charset for a playable word: must start with a letter, then up to 23 more
+ * letters/spaces/apostrophes/hyphens (2-24 chars total, enforced by `.min(2)`
+ * / `.max(24)` on the field, not by this pattern alone).
+ */
+export const WORD_TEXT_RE = /^[A-Za-z][A-Za-z '\-]{0,23}$/;
+
+export const categorySchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1).max(40),
+  emoji: z.string().min(1),
+  color: z.string().regex(/^#[0-9A-Fa-f]{6}$/),
+  order: z.number().int(),
+  enabled: z.boolean(),
+  locale: z.string().default('en'),
+});
+
+export const wordSchema = z.object({
+  id: z.string().min(1),
+  categoryId: z.string().min(1),
+  text: z.string().min(2).max(24).regex(WORD_TEXT_RE),
+  hint: z.string().max(120).default(''),
+  difficulty: z.enum(['easy', 'medium', 'hard']).default('easy'),
+  enabled: z.boolean(),
+});
+
+export const contentSnapshotSchema = z.object({
+  schemaVersion: z.string().regex(/^\d+\.\d+$/),
+  contentVersion: z.number().int().positive(),
+  publishedAt: z.string(),
+  config: z.object({ maxWrong: z.number().int().min(1).max(10).default(6) }).passthrough(),
+  categories: z.array(categorySchema),
+  words: z.array(wordSchema),
+});
+
+export type ContentSnapshot = z.infer<typeof contentSnapshotSchema>;
+export type Category = z.infer<typeof categorySchema>;
+export type Word = z.infer<typeof wordSchema>;
+
+/**
+ * Extracts the major version number from a `schemaVersion` string that has
+ * already been validated against `/^\d+\.\d+$/` (so the split always yields a
+ * numeric major segment).
+ */
+function majorVersionOf(schemaVersion: string): number {
+  const majorSegment = schemaVersion.split('.')[0] ?? '';
+  return Number(majorSegment);
+}
+
+/**
+ * Parses and validates an untrusted content snapshot payload.
+ *
+ * Accepts any `schemaVersion` whose major component is `1` (forward-compatible
+ * with future minor versions — unknown fields at any level are silently
+ * stripped, per zod's default `z.object()` behavior). Rejects payloads with an
+ * unrecognized major version or that otherwise fail shape validation.
+ *
+ * Never throws: `data` may be anything (including a raw, possibly-invalid
+ * JSON string that was never `JSON.parse`d) and this always resolves to
+ * either a validated snapshot or `null`.
+ */
+export function parseSnapshot(data: unknown): ContentSnapshot | null {
+  const result = contentSnapshotSchema.safeParse(data);
+  if (!result.success) {
+    return null;
+  }
+
+  if (majorVersionOf(result.data.schemaVersion) !== 1) {
+    return null;
+  }
+
+  return result.data;
+}
