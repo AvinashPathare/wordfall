@@ -25,3 +25,5 @@ export type { RecentWordsStore } from './recent-words';
 export { KeyValueRecentWordsStore } from './recent-words';
 export type { CategoryStats, StatsStore } from './stats-store';
 export { KeyValueStatsStore } from './stats-store';
+export type { Settings, SettingsStore } from './settings-store';
+export { KeyValueSettingsStore } from './settings-store';
