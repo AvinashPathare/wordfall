@@ -96,11 +96,16 @@ export function createHandler(db: Db, token: string, purge: PurgeClient) {
   };
 }
 
-/** Lazily builds the production `Db` from `DATABASE_URL` — same pattern as app/v1/content/route.ts. */
-function buildDefaultDb(): Db {
+/**
+ * Builds the production `Db` from `DATABASE_URL` — same pattern (and same
+ * fail-loud rationale) as `app/v1/content/route.ts`'s `buildDefaultDb`.
+ * Throws `Error('DATABASE_URL is not set')` instead of silently returning an
+ * unusable value; exported for direct unit-testability.
+ */
+export function buildDefaultDb(): Db {
   const url = process.env.DATABASE_URL;
   if (!url) {
-    return undefined as unknown as Db;
+    throw new Error('DATABASE_URL is not set');
   }
   return createDb(postgres(url));
 }
@@ -112,7 +117,16 @@ function buildDefaultDb(): Db {
  */
 const defaultPurge: PurgeClient = async () => {};
 
-const defaultDb = buildDefaultDb();
+/** Lazily built (see `app/v1/content/route.ts`'s `getDefaultDb` for why) and memoized. */
+let cachedDefaultDb: Db | undefined;
+function getDefaultDb(): Db {
+  if (!cachedDefaultDb) {
+    cachedDefaultDb = buildDefaultDb();
+  }
+  return cachedDefaultDb;
+}
+
 const defaultToken = process.env.CANARY_TOKEN ?? '';
 
-export const POST = createHandler(defaultDb, defaultToken, defaultPurge);
+export const POST = (request: Request): Promise<Response> =>
+  createHandler(getDefaultDb(), defaultToken, defaultPurge)(request);

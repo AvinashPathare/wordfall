@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createHandler } from '../app/v1/content/route';
+import { buildDefaultDb, createHandler } from '../app/v1/content/route';
 import { categories, changesets, publishes, words } from '../drizzle/schema';
 import type { Db } from '../src/server/db';
 import { publishChangeset } from '../src/server/publish';
@@ -121,5 +121,16 @@ describe('GET /v1/content', () => {
     expect(response.headers.get('Content-Type')).toMatch(/^application\/json/);
     const body: unknown = await response.json();
     expect(body).toMatchObject({ error: expect.any(String) });
+  });
+
+  it('buildDefaultDb throws a named error when DATABASE_URL is not set, instead of silently returning an unusable Db', () => {
+    const original = process.env.DATABASE_URL;
+    delete process.env.DATABASE_URL;
+    try {
+      expect(() => buildDefaultDb()).toThrow('DATABASE_URL is not set');
+    } finally {
+      if (original === undefined) delete process.env.DATABASE_URL;
+      else process.env.DATABASE_URL = original;
+    }
   });
 });

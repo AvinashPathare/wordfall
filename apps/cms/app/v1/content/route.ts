@@ -47,24 +47,38 @@ export function createHandler(db: Db) {
 }
 
 /**
- * Lazily builds the production `Db` from `DATABASE_URL` (a deployment-only
- * env var — see security constraints; never read anywhere else). Returns
- * `undefined` when the var is absent instead of throwing, so importing this
- * module never fails at import time: tests only ever call `createHandler`
- * with their own PGlite-backed `Db` and never touch `defaultDb`, and
- * production always sets `DATABASE_URL` before a request can arrive. If `GET`
- * below is ever actually invoked without it set, the failure surfaces at
- * request time instead (undefined has no `.select`), which is the correct
- * place for that failure to be visible.
+ * Builds the production `Db` from `DATABASE_URL` (a deployment-only env var
+ * — see security constraints; never read anywhere else). Throws a named
+ * `Error('DATABASE_URL is not set')` when the var is absent, rather than
+ * silently handing back an unusable value — a bare `TypeError: Cannot read
+ * properties of undefined (reading 'select')` at request time told an
+ * operator nothing about *why*.
+ *
+ * Exported so this failure mode is directly unit-testable (see
+ * test/content-route.test.ts) without needing a real DATABASE_URL.
  */
-function buildDefaultDb(): Db {
+export function buildDefaultDb(): Db {
   const url = process.env.DATABASE_URL;
   if (!url) {
-    return undefined as unknown as Db;
+    throw new Error('DATABASE_URL is not set');
   }
   return createDb(postgres(url));
 }
 
-const defaultDb = buildDefaultDb();
+/**
+ * `defaultDb` itself is built lazily, on first request, not at module import
+ * — importing this module (as every test does, via `createHandler`) must
+ * never throw just because the test process has no `DATABASE_URL`. Only
+ * calling `GET` for real (production, with no `DATABASE_URL` set) hits
+ * `buildDefaultDb`'s throw. Memoized so a real deployment only opens one
+ * postgres-js client, not one per request.
+ */
+let cachedDefaultDb: Db | undefined;
+function getDefaultDb(): Db {
+  if (!cachedDefaultDb) {
+    cachedDefaultDb = buildDefaultDb();
+  }
+  return cachedDefaultDb;
+}
 
-export const GET = createHandler(defaultDb);
+export const GET = (request: Request): Promise<Response> => createHandler(getDefaultDb())(request);
