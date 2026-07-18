@@ -1,3 +1,3 @@
 export { normalizeWord, InvalidWordError } from './normalize';
-export { startRound } from './round';
+export { startRound, guessLetter } from './round';
 export * from './types';
