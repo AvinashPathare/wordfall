@@ -12,28 +12,35 @@
  * the pattern matches on a leading `react-native` substring. No override
  * needed here — see H1's report for the empirical spike this relied on.
  *
- * `moduleNameMapper` for `react`/`react/jsx-runtime`: `@wordfall/game-hooks`
- * declares its own `react` devDependency (`^19.2.7`, for its own vitest
- * suite) distinct from `apps/mobile`'s pinned `react@19.2.3` (Expo SDK 57's
- * requirement) — pnpm gives each package its own resolution, so under
- * Jest's Node-style `require` resolution (unlike Metro's bundler resolution
- * for the real app, which dedupes to one copy) rendering anything that calls
- * a real `@wordfall/game-hooks` hook (e.g. `useCategories` from
- * `app/categories.tsx`, H2) pulls in a second React instance and fails with
- * "Invalid hook call... more than one copy of React" — confirmed empirically
- * (test/categories.test.tsx's RED run, before this mapper was added).
- * Pinning both specifiers to apps/mobile's own installed copy forces every
- * `require('react')`/`require('react/jsx-runtime')` anywhere in the module
- * graph (including from inside `@wordfall/game-hooks`) through the same
- * instance. H1 hit the identical root cause for `useContentSync` and mocked
- * around it instead (see test/composition-root.test.ts) since fixing it was
- * out of that task's scope; this task's brief pre-authorizes this exact fix
- * (idempotent with any sibling task that also needs it).
+ * moduleNameMapper (H2 + H3a, reconciled at merge): `@wordfall/game-hooks`
+ * resolves its OWN `react` from its own node_modules (react@19.2.7, its
+ * devDependency) while apps/mobile pins react@19.2.3 (Expo SDK 57's
+ * requirement) — two separate physical React module instances. Jest resolves
+ * modules the plain Node.js way (walking up `node_modules` from each
+ * importing file's physical location), so a real `@wordfall/game-hooks`
+ * hook render dispatches against a different React instance than the one
+ * that rendered the tree — `resolveDispatcher()` throws "Invalid hook call"
+ * (reproduced RED in both H2 and H3a before this mapper; see their reports).
+ *
+ * NOTE: whether Metro's bundler resolution has the SAME two-React problem in
+ * the real app is an OPEN QUESTION under verification (H3a's review showed
+ * the earlier "Metro dedupes" claim was never proven and Metro's default
+ * hierarchical lookup plausibly finds game-hooks' own copy too). This mapper
+ * fixes Jest only; do not cite it as evidence the production bundle is safe.
+ *
+ * Fixed by pinning every module resolution of `react`/`react/jsx-runtime`/
+ * `react/jsx-dev-runtime` (Babel's automatic JSX runtime uses the latter
+ * two) to apps/mobile's OWN installed copy, regardless of which package's
+ * source is doing the importing — `<rootDir>` is this package (apps/mobile),
+ * and `node_modules/react` there is pnpm's own symlink to the exact react
+ * version apps/mobile's package.json pins, so this stays correct across a
+ * future react version bump without hand-editing a version number here.
  */
 module.exports = {
   preset: 'jest-expo',
   moduleNameMapper: {
-    '^react$': require.resolve('react'),
-    '^react/jsx-runtime$': require.resolve('react/jsx-runtime'),
+    '^react$': '<rootDir>/node_modules/react',
+    '^react/jsx-runtime$': '<rootDir>/node_modules/react/jsx-runtime',
+    '^react/jsx-dev-runtime$': '<rootDir>/node_modules/react/jsx-dev-runtime',
   },
 };

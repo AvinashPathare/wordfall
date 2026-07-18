@@ -16,6 +16,7 @@
     "@wordfall/analytics": "workspace:*",
     "@wordfall/content-client": "workspace:*",
     "@wordfall/design-tokens": "workspace:*",
+    "@wordfall/game-core": "workspace:*",
     "@wordfall/game-hooks": "workspace:*",
     "expo": "57.0.7",
     "expo-constants": "~57.0.6",

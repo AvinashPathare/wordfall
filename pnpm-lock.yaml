@@ -120,6 +120,9 @@ importers:
       '@wordfall/design-tokens':
         specifier: workspace:*
         version: link:../../packages/design-tokens
+      '@wordfall/game-core':
+        specifier: workspace:*
+        version: link:../../packages/game-core
       '@wordfall/game-hooks':
         specifier: workspace:*
         version: link:../../packages/game-hooks
