@@ -2,6 +2,7 @@ node_modules
 dist
 .turbo
 .expo
+dist-export
 coverage
 .env*
 .superpowers/

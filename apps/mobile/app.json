@@ -1,0 +1,21 @@
+{
+  "name": "Wordfall",
+  "slug": "wordfall",
+  "scheme": "wordfall",
+  "version": "1.0.0",
+  "orientation": "portrait",
+  "userInterfaceStyle": "dark",
+  "newArchEnabled": true,
+  "backgroundColor": "#20132B",
+  "android": {
+    "package": "app.wordfall.mobile",
+    "backgroundColor": "#20132B"
+  },
+  "ios": {
+    "bundleIdentifier": "app.wordfall.mobile"
+  },
+  "plugins": ["expo-router", "expo-status-bar"],
+  "experiments": {
+    "typedRoutes": true
+  }
+}

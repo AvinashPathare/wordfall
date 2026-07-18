@@ -144,3 +144,31 @@ jobs:
 
       - name: Run web e2e
         run: pnpm --filter @wordfall/web e2e
+
+  mobile-export:
+    name: mobile export (metro/pnpm proof)
+    runs-on: ubuntu-latest
+    # H1 Global Constraint: Metro/expo export is NOT part of the root `turbo
+    # run lint typecheck test` gate above — this machine (and this job) has
+    # no Android/iOS native tooling, so it proves only that Metro can bundle
+    # this pnpm monorepo's raw-TS workspace packages (the H1 Metro/pnpm
+    # spike) on every push, mirroring web-budgets/cms-e2e/web-e2e above.
+    # Native build + Maestro e2e is a separate `mobile-e2e` job (H5).
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Export mobile app (Metro bundle, Android)
+        run: pnpm --filter @wordfall/mobile exec expo export --platform android --output-dir dist-export
