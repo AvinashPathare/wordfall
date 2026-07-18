@@ -3,6 +3,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import {
   ApiContentRepository,
   MemorySnapshotStore,
+  type ContentRepository,
   type ContentSnapshot,
   type FetchResponseLike,
 } from '@wordfall/content-client';
@@ -189,6 +190,117 @@ describe('useGameRound', () => {
     expect(result.current.round?.wordId).toBe('duo-b');
     expect(result.current.hintUsed).toBe(false);
     expect(analytics.events.filter((e) => e.name === 'round_start')).toHaveLength(2);
+  });
+
+  it('supersession guard: a superseded pick that resolves out of order does not double-emit round_start/recent.push or clobber the surviving hint', async () => {
+    // Reviewer finding: pick()'s side effects (ref writes, round_start,
+    // recent.push) previously ran BEFORE the token/unmounted supersession
+    // check, so a stale pick's late resolution could still fire
+    // round_start/recent.push and overwrite currentWordRef (hence `hint`)
+    // even after a newer pick had already committed. This reproduces that
+    // by starting three overlapping picks (mount + two rapid playAgain()
+    // calls) on a category with three distinct words, then resolving their
+    // repo reads in REVERSE order — the last-initiated pick (trio-c, the
+    // one that should survive) resolves FIRST, and the earliest-initiated
+    // pick (trio-a) resolves LAST, specifically to prove late resolution of
+    // a stale pick can't clobber state the surviving pick already set.
+    const snapshot = buildSnapshot({
+      categories: [{ id: 'trio', name: 'Trio Set', emoji: '⭐', color: '#446688', order: 1, enabled: true, locale: 'en' }],
+      words: [
+        { id: 'trio-a', categoryId: 'trio', text: 'ONE', hint: 'clue-trio-a', difficulty: 'easy', enabled: true },
+        { id: 'trio-b', categoryId: 'trio', text: 'TWO', hint: 'clue-trio-b', difficulty: 'easy', enabled: true },
+        { id: 'trio-c', categoryId: 'trio', text: 'SIX', hint: 'clue-trio-c', difficulty: 'easy', enabled: true },
+      ],
+    });
+    const innerRepo = buildRepo(snapshot);
+
+    // getWords() resolves the real value immediately, but then blocks on a
+    // manually-releasable gate — one gate per call, in call order — so the
+    // test can control exactly when each concurrent pick's Promise.all
+    // resolves, independent of when pick() was initiated.
+    const gates: Array<() => void> = [];
+    const repo: ContentRepository = {
+      getSnapshot: () => innerRepo.getSnapshot(),
+      getCategories: () => innerRepo.getCategories(),
+      getWords: async (categoryId: string) => {
+        const words = await innerRepo.getWords(categoryId);
+        await new Promise<void>((resolve) => {
+          gates.push(resolve);
+        });
+        return words;
+      },
+      sync: () => innerRepo.sync(),
+    };
+
+    const recent = buildRecentStore();
+    const recentPushSpy = vi.spyOn(recent, 'push');
+    const stats = buildStatsStore();
+    const analytics = new FakeAnalytics();
+
+    // Distinct word per pickWord() call, in the order those calls actually
+    // happen (call order == gate-release/resolution order below, NOT
+    // initiation order): first call -> trio-c, second -> trio-b, third ->
+    // trio-a.
+    let callIndex = 0;
+    const wordValueForCall = [0.9, 0.5, 0];
+    const rand = (): number => {
+      const value = wordValueForCall[callIndex] ?? 0;
+      callIndex += 1;
+      return value;
+    };
+
+    // Drains far more microtask hops than any single pick() chain needs
+    // (Promise.all resolution + a synchronous pickWord + recent.push's own
+    // two internal awaits + the ref writes/track that follow) — used
+    // between gate releases below so each release's full chain settles in
+    // isolation before the next one starts, rather than racing an
+    // arbitrary/lucky interleaving.
+    async function flush(): Promise<void> {
+      await act(async () => {
+        for (let i = 0; i < 20; i++) {
+          await Promise.resolve();
+        }
+      });
+    }
+
+    const { result } = renderHook(() => useGameRound({ repo, recent, stats, analytics, rand }, 'trio'));
+
+    // Two more overlapping picks on top of the mount pick, all still
+    // in-flight (none has reached its gate yet).
+    act(() => {
+      result.current.playAgain();
+      result.current.playAgain();
+    });
+
+    // Let all three in-flight picks reach their gate.
+    await flush();
+    expect(gates).toHaveLength(3);
+
+    // Resolve out of order, one at a time, fully settling each before the
+    // next: last-initiated pick (trio-c) first, then the two earlier,
+    // now-superseded picks — trio-a resolves LAST, specifically to prove
+    // its late resolution can't clobber state trio-c already committed.
+    gates[2]!();
+    await flush();
+    gates[1]!();
+    await flush();
+    gates[0]!();
+    await flush();
+
+    // A superseded pick that reaches its ref writes never calls setRound
+    // (it bails before that), so it never triggers a re-render on its
+    // own — meaning a stale `currentWordRef` write wouldn't otherwise show
+    // up in `result.current` until *something* re-renders. Force one with
+    // an unrelated, harmless guess so a corrupted ref becomes observable.
+    act(() => result.current.guess('z'));
+
+    expect(result.current.round?.wordId).toBe('trio-c');
+    expect(result.current.hint).toBe('clue-trio-c');
+    expect(analytics.events.filter((e) => e.name === 'round_start')).toEqual([
+      { name: 'round_start', categoryId: 'trio', wordId: 'trio-c', difficulty: 'easy' },
+    ]);
+    expect(recentPushSpy).toHaveBeenCalledTimes(1);
+    expect(recentPushSpy).toHaveBeenCalledWith('trio', 'trio-c');
   });
 
   it('abandon() fires round_end "abandoned" only when a round is active and unfinished', async () => {

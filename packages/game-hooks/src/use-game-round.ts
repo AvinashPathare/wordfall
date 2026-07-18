@@ -93,28 +93,39 @@ export function useGameRound(deps: UseGameRoundDeps, categoryId: string): UseGam
       repo.getWords(categoryId),
       recent.get(categoryId),
     ]);
+
+    if (unmountedRef.current || token !== pickTokenRef.current) {
+      // Unmounted, or superseded by a newer pick (categoryId changed, or
+      // playAgain()/the mount effect fired again before this one even
+      // finished reading the repo) — bail before touching anything: no
+      // recent.push, no round_start, no ref/state writes. Checked again
+      // below since recent.push is itself an await boundary a newer pick
+      // could land during.
+      return;
+    }
+
     const picked = pickWord(words, recentIds, randRef.current);
-    // Recency tracking happens regardless of component lifecycle — the word
-    // was played, so it counts toward the last-5 exclusion window even if
-    // the UI unmounts an instant later.
     await recent.push(categoryId, picked.id);
+
+    if (unmountedRef.current || token !== pickTokenRef.current) {
+      // Superseded (or unmounted) while persisting recency. The push
+      // itself already happened and can't be undone — it's still an
+      // accurate record that this word was drawn — but nothing past this
+      // point (ref writes, round_start, state) may apply: a fresher pick
+      // has already committed, or is about to.
+      return;
+    }
+
     const fullWord = words.find((word) => word.id === picked.id)!;
     const newRound = startRound(picked, { maxWrong: snapshot.config.maxWrong });
 
     currentWordRef.current = fullWord;
     startedAtRef.current = Date.now();
     hintUsedRef.current = false;
+    roundRef.current = newRound;
 
     analyticsRef.current.track({ name: 'round_start', categoryId, wordId: picked.id, difficulty: fullWord.difficulty });
 
-    if (unmountedRef.current || token !== pickTokenRef.current) {
-      // Unmounted, or superseded by a newer pick (categoryId changed or
-      // playAgain() was called again before this one resolved) — the word
-      // was still recorded as played above, but this stale result must not
-      // clobber newer state.
-      return;
-    }
-    roundRef.current = newRound;
     setRound(newRound);
     setHintUsed(false);
   }, [repo, recent, categoryId]);
