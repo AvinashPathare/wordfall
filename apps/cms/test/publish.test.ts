@@ -179,6 +179,57 @@ describe('publishChangeset', () => {
     expect(await db.select().from(publishes)).toHaveLength(0);
   });
 
+  it('regression: version allocation stays consistent with the materialized body even after the serial sequence is burned by an aborted insert', async () => {
+    // Postgres sequences are NOT transactional: `nextval()` (the serial
+    // default's source) permanently advances even inside a transaction that
+    // later aborts, even though the row it would have backed never persists.
+    // Burn one here — an insert that relies on the serial default, inside a
+    // transaction that then throws — leaving `publishes` empty but the
+    // sequence already advanced past 1.
+    const db = await createTestDb();
+    await seedContent(db);
+
+    await expect(
+      db.transaction(async (tx) => {
+        await tx.insert(publishes).values({
+          changesetId: null,
+          payload: { schemaVersion: '1.1' },
+          payloadBody: '{"schemaVersion":"1.1"}',
+          payloadSha: 'deadbeef',
+          publishedBy: 'burn@example.com',
+        });
+        throw new Error('burn the sequence, then abort');
+      }),
+    ).rejects.toThrow('burn the sequence, then abort');
+
+    expect(await db.select().from(publishes)).toHaveLength(0);
+
+    // The table is empty, so the correct next version is 1 — but if the
+    // insert below relied on the (now-burned-past-1) serial default instead
+    // of the explicitly computed `contentVersion`, the row's actual PK would
+    // be 2 while `materialize()` had already embedded `contentVersion: 1`
+    // into the sha'd `payload`/`payloadBody`.
+    const changesetId = await seedChangeset(db);
+    const { purge } = makePurge();
+    const result = await publishChangeset(db, makeSession(), changesetId, {
+      purge,
+      now: () => new Date('2026-07-18T10:00:00.000Z'),
+    });
+
+    const [row] = await db.select().from(publishes).where(eq(publishes.contentVersion, result.contentVersion));
+    expect(row).toBeDefined();
+
+    const embeddedVersion = (JSON.parse(row!.payloadBody) as { contentVersion: number }).contentVersion;
+    expect(row!.contentVersion).toBe(embeddedVersion);
+    expect((row!.payload as { contentVersion: number }).contentVersion).toBe(row!.contentVersion);
+    expect(result.etag).toBe(`"v${embeddedVersion}-${row!.payloadSha.slice(0, 8)}"`);
+
+    // Pins down the correct value, not just internal self-consistency —
+    // without this, a bug that shifted every number by the same amount
+    // would still pass the equality checks above.
+    expect(row!.contentVersion).toBe(1);
+  });
+
   it('second publish increments contentVersion to 2', async () => {
     const db = await createTestDb();
     await seedContent(db);
@@ -277,6 +328,15 @@ describe('rollbackTo', () => {
     const expectedSha = createHash('sha256').update(v3Row!.payloadBody).digest('hex');
     expect(v3Row!.payloadSha).toBe(expectedSha);
     expect(JSON.parse(v3Row!.payloadBody)).toEqual(v3Payload);
+
+    // Same version-allocation invariant as the regression test above: the
+    // row's actual PK must equal the contentVersion materialize() embedded
+    // in the body/snapshot, and the returned ETag must reflect that same
+    // version — never a serial-default value that drifted from it.
+    const embeddedVersion = (JSON.parse(v3Row!.payloadBody) as { contentVersion: number }).contentVersion;
+    expect(v3Row!.contentVersion).toBe(embeddedVersion);
+    expect(rollbackResult.contentVersion).toBe(embeddedVersion);
+    expect(rollbackResult.etag).toBe(`"v${embeddedVersion}-${v3Row!.payloadSha.slice(0, 8)}"`);
 
     const auditRows = await db.select().from(auditLog).where(eq(auditLog.action, 'rollback'));
     expect(auditRows).toHaveLength(1);

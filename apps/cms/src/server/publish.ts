@@ -88,6 +88,18 @@ export async function publishChangeset(
     const [row] = await tx
       .insert(publishes)
       .values({
+        // Explicit, not the serial default: Postgres sequences are NOT
+        // transactional, so an aborted insert elsewhere can permanently
+        // advance `publishes_content_version_seq` without leaving a row
+        // behind. Relying on the serial default here would then assign this
+        // row a PK that no longer matches `contentVersion`, the value
+        // `materialize()` already embedded in `snapshot`/`body`/`sha256` —
+        // silently shipping a body whose embedded `contentVersion` disagrees
+        // with both the row's own PK and the ETag built from it. Passing it
+        // explicitly instead makes the PK's uniqueness constraint the
+        // backstop: a concurrent collision aborts loudly instead of
+        // diverging silently.
+        contentVersion,
         changesetId,
         payload: snapshot,
         payloadBody: body,
@@ -162,6 +174,10 @@ export async function rollbackTo(
     const [row] = await tx
       .insert(publishes)
       .values({
+        // Explicit for the same reason as publishChangeset (see comment
+        // there): the serial default can't be trusted to agree with the
+        // `contentVersion` already embedded in `snapshot`/`body`/`sha256`.
+        contentVersion,
         changesetId: null,
         payload: snapshot,
         payloadBody: body,

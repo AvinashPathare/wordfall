@@ -23,17 +23,20 @@ env — never commit it here or anywhere else in the repo.
 
 ## 2. Provision Railway (hosting)
 
-1. Create a new Railway service from this repository, root directory = repo
-   root (the monorepo root, not `apps/cms`) — `apps/cms/railway.json` is
-   discovered from there and drives the build/deploy config:
+1. Create a new Railway service from this repository, with the service's
+   **Root Directory** setting = `apps/cms` (not the monorepo root). Railway
+   discovers `railway.json` inside that root directory, so it reads
+   `apps/cms/railway.json` and drives the build/deploy config from it:
    - `build.buildCommand`: `pnpm install && pnpm --filter @wordfall/cms exec next build`
    - `deploy.startCommand`: `next start`
    - `deploy.healthcheckPath`: `/health` (served by `apps/cms/app/health/route.ts`)
-2. In the service's **Root Directory** setting, set it to `apps/cms` so
-   `next start` resolves against `apps/cms/.next` (the build output the
-   `buildCommand` above produces) — the build step itself still runs from the
-   monorepo root via the `pnpm --filter` invocation, which correctly resolves
-   the workspace regardless of the configured root directory.
+2. Both commands work correctly with cwd = `apps/cms`: `pnpm install` and
+   `pnpm --filter @wordfall/cms exec next build` each resolve the monorepo
+   workspace root themselves (pnpm walks up from cwd looking for
+   `pnpm-workspace.yaml`, so it finds and installs/builds the whole workspace
+   regardless of which subdirectory it was invoked from) — and because cwd is
+   `apps/cms`, the subsequent bare `next start` correctly resolves against
+   `apps/cms/.next`, the build output the `buildCommand` above just produced.
 3. Set the service's environment variables (**names** only — see the full
    manifest in §5; do not paste real values into any repo file):
    - `DATABASE_URL` — the Neon `staging` branch connection string from §1.
