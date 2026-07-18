@@ -1,0 +1,19 @@
+/* GENERATED FILE — do not hand-edit. Source: ../tokens.json. */
+:root {
+  --wf-color-night: #20132B;
+  --wf-color-panel: #2E1D3D;
+  --wf-color-ink: #F4ECFF;
+  --wf-color-gold: #FFB627;
+  --wf-color-correct: #4ADE80;
+  --wf-color-wrong: #F0587B;
+  --wf-font-fredoka-family: Fredoka;
+  --wf-font-fredoka-weights: 500, 600, 700;
+  --wf-font-inter-family: Inter;
+  --wf-font-inter-weights: 400, 500, 600;
+  --wf-motion-reveal: 180ms;
+  --wf-motion-keypress: 90ms;
+  --wf-motion-keypress-scale: 0.92;
+  --wf-motion-stroke: 500ms;
+  --wf-motion-overlay-delay: 550ms;
+  --wf-motion-transition-max: 300ms;
+}

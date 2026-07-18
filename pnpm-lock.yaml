@@ -119,6 +119,9 @@ importers:
 
   packages/design-tokens:
     devDependencies:
+      '@types/node':
+        specifier: ^20.17.0
+        version: 20.19.43
       '@wordfall/config':
         specifier: workspace:*
         version: link:../config

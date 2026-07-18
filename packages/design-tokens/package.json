@@ -4,15 +4,19 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./tokens.css": "./dist/tokens.css",
+    "./tokens.rn.json": "./dist/tokens.rn.json"
   },
   "types": "./src/index.ts",
   "scripts": {
+    "generate": "tsx build.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run"
   },
   "devDependencies": {
+    "@types/node": "^20.17.0",
     "@wordfall/config": "workspace:*"
   }
 }
