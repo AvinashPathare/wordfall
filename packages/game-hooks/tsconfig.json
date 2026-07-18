@@ -1,4 +1,7 @@
 {
-  "extends": "@wordfall/config/tsconfig.json",
-  "include": ["src"]
+  "extends": "../config/tsconfig.json",
+  "compilerOptions": {
+    "jsx": "react-jsx"
+  },
+  "include": ["src", "test"]
 }
