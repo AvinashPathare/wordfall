@@ -1,1 +1,1 @@
-export {};
+export type { AnalyticsEvent, Analytics } from './events';

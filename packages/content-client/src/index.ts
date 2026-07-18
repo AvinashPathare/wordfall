@@ -4,6 +4,10 @@ export { IdbSnapshotStore } from './idb-snapshot-store';
 export { MmkvSnapshotStore } from './mmkv-snapshot-store';
 export type { MmkvLike } from './mmkv-snapshot-store';
 export type { ContentRepository, SyncResult } from './types';
+// Type-only re-export so packages whose §2 boundary forbids importing
+// @wordfall/content-schema directly (e.g. @wordfall/game-hooks) can still
+// name the payload types they consume from a ContentRepository.
+export type { Category, Word, ContentSnapshot } from '@wordfall/content-schema';
 export { SeedContentRepository } from './seed-repository';
 export { ApiContentRepository } from './api-repository';
 export type { FetchLike, FetchInitLike, FetchResponseLike } from './api-repository';
