@@ -2,7 +2,8 @@ import { categorySchema } from '@wordfall/content-schema';
 import { contrastRatio, tokens } from '@wordfall/design-tokens';
 import type { Db } from '../db';
 import { HttpError, requireRole } from '../guards';
-import { effectiveCategories, openDraftFor, upsertPatch } from '../changesets';
+import { effectiveCategories, openDraftFor, upsertPatch, upsertPatches } from '../changesets';
+import type { Patch, PatchEntry } from '../changesets';
 import { MIN_CONTRAST_RATIO } from '../../lib/contrast-rule';
 import type { CategoryRow } from '../materialize';
 import type { Session } from '../session';
@@ -126,13 +127,9 @@ function validateCategoryFields(fields: CategoryFields): { ok: true } | { ok: fa
   return { ok: true };
 }
 
-async function writeCategoryPatch(db: Db, changesetId: number, fields: CategoryFields): Promise<CategoryActionResult> {
-  const validation = validateCategoryFields(fields);
-  if (!validation.ok) {
-    return validation;
-  }
-
-  await upsertPatch(db, changesetId, 'category', fields.id, {
+/** The jsonb `changeset_items.patch` shape for `fields` — same field names as the Drizzle `categories` row, `slug` mirroring `id`. */
+function patchFromFields(fields: CategoryFields): Patch {
+  return {
     id: fields.id,
     name: fields.name,
     slug: fields.id,
@@ -141,7 +138,16 @@ async function writeCategoryPatch(db: Db, changesetId: number, fields: CategoryF
     sortOrder: fields.sortOrder,
     enabled: fields.enabled,
     locale: fields.locale,
-  });
+  };
+}
+
+async function writeCategoryPatch(db: Db, changesetId: number, fields: CategoryFields): Promise<CategoryActionResult> {
+  const validation = validateCategoryFields(fields);
+  if (!validation.ok) {
+    return validation;
+  }
+
+  await upsertPatch(db, changesetId, 'category', fields.id, patchFromFields(fields));
 
   return { ok: true };
 }
@@ -232,6 +238,13 @@ export async function toggleCategoryEnabled(
  * invariant) only for rows whose position actually changed — a row whose
  * index in `orderedIds` already matches its current effective `sortOrder`
  * is left alone.
+ *
+ * Every affected row's patch is validated first, then all of them land via
+ * ONE `upsertPatches` call — a single transaction (E2 review fix: this used
+ * to call `writeCategoryPatch`/`upsertPatch` once per row, so a failure
+ * partway through a multi-row reorder — e.g. the process crashing between
+ * two writes — could leave some rows re-ordered and others not, a
+ * genuinely-corrupt intermediate state persisted to `changeset_items`).
  */
 export async function reorderCategories(
   db: Db,
@@ -241,13 +254,15 @@ export async function reorderCategories(
   const actor = requireRole(session, 'editor');
   const changesetId = await openDraftFor(db, actor);
   const effective = await effectiveCategories(db, changesetId);
+
+  const entries: PatchEntry[] = [];
   for (const [index, id] of orderedIds.entries()) {
     const current = requireEffectiveCategory(effective, id);
     if (current.sortOrder === index) {
       continue;
     }
 
-    const result = await writeCategoryPatch(db, changesetId, {
+    const fields: CategoryFields = {
       id: current.id,
       name: current.name,
       emoji: current.emoji,
@@ -255,11 +270,14 @@ export async function reorderCategories(
       sortOrder: index,
       enabled: current.enabled,
       locale: current.locale,
-    });
-    if (!result.ok) {
-      return result;
+    };
+    const validation = validateCategoryFields(fields);
+    if (!validation.ok) {
+      return validation;
     }
+    entries.push({ entity: 'category', entityId: fields.id, patch: patchFromFields(fields) });
   }
 
+  await upsertPatches(db, changesetId, entries);
   return { ok: true };
 }

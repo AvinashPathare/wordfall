@@ -19,6 +19,12 @@ interface LiveCategoryRow {
  * E2E assertion for the patches-not-tables invariant: editing through the UI
  * must never change what this returns. Must be called with `page` already
  * on `/categories` (e.g. right after `loginAs`, which lands there).
+ *
+ * The page escapes `<` before embedding the JSON (`escapeForInlineScript` in
+ * `page.tsx` — a category field containing a literal `</script>` could
+ * otherwise break out of the tag); plain `JSON.parse` here round-trips that
+ * escape back to `<` unchanged, so this reader needs no matching unescape
+ * step of its own.
  */
 export async function readLiveCategories(page: Page): Promise<LiveCategoryRow[]> {
   const raw = await page.locator('#e2e-live-categories').textContent();

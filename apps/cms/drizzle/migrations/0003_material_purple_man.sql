@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "changeset_items_changeset_entity_entity_id_idx" ON "changeset_items" USING btree ("changeset_id","entity","entity_id");

@@ -8,13 +8,16 @@ import type { Session } from './session';
  * E2: the changeset-patch overlay API (plan Task E2 interfaces — "the
  * editor's working view"). Every later editor task (E3-E6) builds on this
  * module rather than re-deriving its own read/write path over
- * `changeset_items`, so its four exports are a frozen contract:
- * `openDraftFor`/`upsertPatch` are the only way editor CRUD ever writes,
- * `listPatches`/`effectiveCategories` are the only way it ever reads back a
- * merged view. Nothing here ever touches the live `categories`/`words`
- * tables except to READ them for the overlay — writing those tables is
- * exclusively `publishChangeset` (patch application, E6) and the canary/seed
- * scripts (plan Global Constraint: "Tables = last-published state ONLY").
+ * `changeset_items`, so its exports are a frozen contract:
+ * `openDraftFor`/`upsertPatch` (single-patch) / `upsertPatches` (multi-patch,
+ * one transaction — added in E2 review for callers like `reorderCategories`
+ * that must land several patches atomically) are the only way editor CRUD
+ * ever writes, `listPatches`/`effectiveCategories` are the only way it ever
+ * reads back a merged view. Nothing here ever touches the live
+ * `categories`/`words` tables except to READ them for the overlay — writing
+ * those tables is exclusively `publishChangeset` (patch application, E6) and
+ * the canary/seed scripts (plan Global Constraint: "Tables = last-published
+ * state ONLY").
  */
 
 export type ChangesetEntity = 'category' | 'word';
@@ -25,6 +28,13 @@ export type Patch = Record<string, unknown>;
 export interface ChangesetItemRow {
   id: number;
   changesetId: number;
+  entity: ChangesetEntity;
+  entityId: string;
+  patch: Patch;
+}
+
+/** One `(entity, entityId, patch)` write, as taken by `upsertPatches`. */
+export interface PatchEntry {
   entity: ChangesetEntity;
   entityId: string;
   patch: Patch;
@@ -68,17 +78,50 @@ export async function openDraftFor(db: Db, session: Session): Promise<number> {
 }
 
 /**
- * Upserts `patch` as the ONE `changeset_items` row for
- * (`changesetId`, `entity`, `entityId`) — a second write for the same triple
- * REPLACES the first rather than appending a second row. `changeset_items`
- * has no unique DB constraint on that triple (see `drizzle/schema.ts`);
- * enforced here instead via delete-then-insert inside one transaction,
- * chosen over adding a migration for a unique index — this is the only
- * writer of `changeset_items` in this workstream (E3-E6 all call through
- * this same function), so the invariant only needs to hold in one place,
- * and a DB-level constraint would buy nothing extra that isn't already
- * proven by `test/changesets.test.ts`'s replace-on-write coverage.
+ * Upserts every entry in `entries` as ONE `changeset_items` row per
+ * (`changesetId`, `entity`, `entityId`) — a write for a triple that already
+ * has a row REPLACES its `patch` rather than appending a second row — all
+ * inside a SINGLE transaction, so a multi-row write (e.g. `reorderCategories`
+ * re-emitting several rows' `sortOrder`) either lands completely or not at
+ * all; a failure partway through never leaves a partial reorder committed.
+ *
+ * Replace-on-write is enforced by a real DB constraint now, not just
+ * application logic: `changeset_items_changeset_entity_entity_id_idx`
+ * (migration 0003), a UNIQUE index on `(changeset_id, entity, entity_id)`,
+ * backs an `onConflictDoUpdate` targeting it. (An earlier version of this
+ * function did delete-then-insert inside a transaction with no backing
+ * constraint — closed as an E2 review finding: two concurrent writes for the
+ * same triple, e.g. a double-click racing the disabled-button commit or two
+ * open tabs, could each delete-then-insert and leave duplicate rows behind,
+ * with no deterministic "winner" since `effectiveCategories`'s patch read
+ * had no stable order either — see that function's docstring for the other
+ * half of the fix.) `onConflictDoUpdate` makes the single-statement upsert
+ * itself atomic and race-safe at the database level, which a
+ * delete-then-insert pair — even transactionally wrapped — is not: it
+ * closes the specific gap where two transactions could each not find a
+ * pre-existing row to delete, then both insert, violating an index that
+ * didn't exist before this fix (now the second insert loses the race and
+ * updates in place instead of erroring or duplicating).
  */
+export async function upsertPatches(db: Db, changesetId: number, entries: readonly PatchEntry[]): Promise<void> {
+  if (entries.length === 0) {
+    return;
+  }
+
+  await db.transaction(async (tx) => {
+    for (const entry of entries) {
+      await tx
+        .insert(changesetItems)
+        .values({ changesetId, entity: entry.entity, entityId: entry.entityId, patch: entry.patch })
+        .onConflictDoUpdate({
+          target: [changesetItems.changesetId, changesetItems.entity, changesetItems.entityId],
+          set: { patch: entry.patch },
+        });
+    }
+  });
+}
+
+/** Single-patch convenience wrapper over `upsertPatches` — the shape every pre-E2-review caller (and E3-E6) already uses. */
 export async function upsertPatch(
   db: Db,
   changesetId: number,
@@ -86,18 +129,7 @@ export async function upsertPatch(
   entityId: string,
   patch: Patch,
 ): Promise<void> {
-  await db.transaction(async (tx) => {
-    await tx
-      .delete(changesetItems)
-      .where(
-        and(
-          eq(changesetItems.changesetId, changesetId),
-          eq(changesetItems.entity, entity),
-          eq(changesetItems.entityId, entityId),
-        ),
-      );
-    await tx.insert(changesetItems).values({ changesetId, entity, entityId, patch });
-  });
+  await upsertPatches(db, changesetId, [{ entity, entityId, patch }]);
 }
 
 /** Every `changeset_items` row for `changesetId`, oldest first. */
@@ -128,6 +160,15 @@ export function sortCategoryRows<T extends { sortOrder: number; id: string }>(ro
  * entirely (the live row itself is untouched — only `publishChangeset`
  * ever writes `categories`). Sorted `(sortOrder, id)`, same as the published
  * payload, so the editor sees categories in the order they'll publish in.
+ *
+ * The patch query is explicitly `.orderBy(asc(changesetItems.id))` (matching
+ * `listPatches`) — belt-and-braces determinism alongside the E2 review fix
+ * to `upsertPatch`/`upsertPatches`: with the unique index now in place there
+ * should never be more than one row per `(changesetId, entity, entityId)`
+ * to begin with, but an unordered read is still a latent correctness bug
+ * waiting to happen (Postgres makes no row-order guarantee without an
+ * `ORDER BY`) — this makes "last write to `merged.set()` wins" deterministic
+ * on its own terms too, not just reliant on the constraint upstream.
  */
 export async function effectiveCategories(db: Db, changesetId: number): Promise<CategoryRow[]> {
   const [liveRows, patchRows] = await Promise.all([
@@ -135,7 +176,8 @@ export async function effectiveCategories(db: Db, changesetId: number): Promise<
     db
       .select()
       .from(changesetItems)
-      .where(and(eq(changesetItems.changesetId, changesetId), eq(changesetItems.entity, 'category'))),
+      .where(and(eq(changesetItems.changesetId, changesetId), eq(changesetItems.entity, 'category')))
+      .orderBy(asc(changesetItems.id)),
   ]);
 
   const merged = new Map<string, CategoryRow>();

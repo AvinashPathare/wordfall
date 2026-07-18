@@ -161,6 +161,44 @@ describe('changesets.ts overlay API', () => {
       expect(rows).toHaveLength(3);
     });
 
+    it('is race-safe at the DB level: a raw duplicate INSERT for the same (changeset, entity, entityId) triple, bypassing upsertPatch entirely, fails unique_violation 23505 against the backing index', async () => {
+      // E2 review fix: `upsertPatch`/`upsertPatches` are the only INTENDED
+      // writers, but the invariant they rely on ("at most one row per
+      // triple") must hold at the DB level too — otherwise two concurrent
+      // callers that each raced past an application-level check (the
+      // original delete-then-insert-in-a-transaction implementation had
+      // exactly this gap) could both insert and leave duplicates behind.
+      // This proves the migration 0003 unique index is real by going
+      // around `upsertPatch` and inserting directly.
+      const db = await createTestDb();
+      const changesetId = await openDraftFor(db, makeSession());
+      await db.insert(changesetItems).values({ changesetId, entity: 'category', entityId: 'animals', patch: { id: 'animals' } });
+
+      let caught: unknown;
+      try {
+        await db
+          .insert(changesetItems)
+          .values({ changesetId, entity: 'category', entityId: 'animals', patch: { id: 'animals', name: 'Duplicate' } });
+      } catch (error) {
+        caught = error;
+      }
+
+      // Same assertion shape as test/db.test.ts's other constraint-violation
+      // tests: drizzle wraps the driver error in a `DrizzleQueryError` whose
+      // `.message` alone can't distinguish this from an unrelated failure,
+      // so assert the real Postgres error (surfaced under `.cause` by
+      // PGlite) by its specific code and constraint name.
+      expect(caught).toBeInstanceOf(Error);
+      const pgError = (caught as { cause?: unknown }).cause;
+      expect(pgError).toMatchObject({
+        code: '23505', // unique_violation
+        constraint: 'changeset_items_changeset_entity_entity_id_idx',
+      });
+
+      const rows = await db.select().from(changesetItems);
+      expect(rows).toHaveLength(1);
+    });
+
     it('a delete patch is `{ deleted: true }`', async () => {
       const db = await createTestDb();
       const changesetId = await openDraftFor(db, makeSession());

@@ -1,4 +1,4 @@
-import { boolean, integer, jsonb, pgTable, serial, text, timestamp } from 'drizzle-orm/pg-core';
+import { boolean, integer, jsonb, pgTable, serial, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
 
 /**
  * Content service database schema (Workstream D). §2 boundary: this file is
@@ -37,15 +37,29 @@ export const changesets = pgTable('changesets', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
-export const changesetItems = pgTable('changeset_items', {
-  id: serial('id').primaryKey(),
-  changesetId: integer('changeset_id')
-    .notNull()
-    .references(() => changesets.id),
-  entity: text('entity').notNull(),
-  entityId: text('entity_id').notNull(),
-  patch: jsonb('patch').notNull(),
-});
+export const changesetItems = pgTable(
+  'changeset_items',
+  {
+    id: serial('id').primaryKey(),
+    changesetId: integer('changeset_id')
+      .notNull()
+      .references(() => changesets.id),
+    entity: text('entity').notNull(),
+    entityId: text('entity_id').notNull(),
+    patch: jsonb('patch').notNull(),
+  },
+  (table) => [
+    // E2 review fix: `upsertPatch` (src/server/changesets.ts) is the ONLY
+    // writer of this table across the whole workstream and targets this
+    // exact triple via `onConflictDoUpdate` — a DB-level unique index (not
+    // just the application-level delete-then-insert transaction it replaced)
+    // is what actually closes the race between two concurrent writes for the
+    // same (changeset, entity, entityId) (e.g. a double-click racing the
+    // disabled-button commit, or two tabs), which could otherwise leave
+    // duplicate rows with no deterministic "winner".
+    uniqueIndex('changeset_items_changeset_entity_entity_id_idx').on(table.changesetId, table.entity, table.entityId),
+  ],
+);
 
 export const publishes = pgTable('publishes', {
   // Plain integer PK, NOT `serial` (E0): `contentVersion` has always been

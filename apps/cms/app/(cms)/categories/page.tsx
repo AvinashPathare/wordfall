@@ -32,6 +32,21 @@ import type { CategoryViewRow } from './types';
  * the source imports the very same module). Reusing THIS render's own
  * already-successful query sidesteps that risk entirely.
  */
+
+/**
+ * Escapes `<` in a JSON string being embedded via `dangerouslySetInnerHTML`
+ * into a `<script type="application/json">` — without this, a category
+ * `name`/`emoji`/`color` value containing a literal `</script>` (fields an
+ * editor fully controls) could prematurely close the tag and inject
+ * arbitrary markup into the page. `<` is the standard escape (used by
+ * e.g. Next.js's own RSC payload serialization) — valid inside a JSON string
+ * literal and inert as HTML, so `JSON.parse` on the reading side (see
+ * `e2e/helpers/live-categories.ts`) round-trips it back to `<` unchanged.
+ */
+function escapeForInlineScript(json: string): string {
+  return json.replace(/</g, '\\u003c');
+}
+
 export default async function CategoriesPage() {
   const session = await getSession();
   if (!session) {
@@ -68,7 +83,7 @@ export default async function CategoriesPage() {
         <script
           type="application/json"
           id="e2e-live-categories"
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(liveRows) }}
+          dangerouslySetInnerHTML={{ __html: escapeForInlineScript(JSON.stringify(liveRows)) }}
         />
       ) : null}
     </>
