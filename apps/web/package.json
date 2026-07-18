@@ -10,7 +10,7 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "e2e": "echo 'apps/web e2e: not implemented yet (see G5)'",
+    "e2e": "VITE_E2E=1 vite build && playwright test",
     "size": "size-limit"
   },
   "dependencies": {
@@ -27,6 +27,7 @@
     "react-router": "^7.18.1"
   },
   "devDependencies": {
+    "@playwright/test": "1.61.1",
     "@size-limit/file": "^12.1.0",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.2",

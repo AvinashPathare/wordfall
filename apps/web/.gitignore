@@ -1,0 +1,6 @@
+# Playwright's own generated output (G5) — not covered by the root
+# .gitignore. Scoped here rather than adding to the root file, since this
+# is apps/web's own e2e tooling (mirrors the shared eslint config's global
+# ignore for the same two directories, packages/config/eslint.cjs).
+test-results/
+playwright-report/
