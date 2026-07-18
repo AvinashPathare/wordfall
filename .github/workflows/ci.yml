@@ -47,13 +47,38 @@ jobs:
       - name: Payload budget (snapshot gz size)
         run: node --experimental-strip-types tooling/payload-budget.ts
 
-      - name: Web bundle size budget
-        run: |
-          if [ -d apps/web ] && [ -f apps/web/.size-limit.json ]; then
-            pnpm --filter @wordfall/web run size-limit
-          else
-            echo "size-limit: not armed yet"
-          fi
+  web-budgets:
+    name: web budgets (size-limit + lighthouse)
+    runs-on: ubuntu-latest
+    # G1 Global Constraint: perf budgets are NOT part of the root `turbo run
+    # lint typecheck test` gate above — they need a real production build
+    # (`vite build`) and a Chrome-driven Lighthouse run, so they run as their
+    # own job instead, mirroring cms-e2e above.
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build web app
+        run: pnpm --filter @wordfall/web build
+
+      - name: Bundle size budget (size-limit)
+        run: pnpm --filter @wordfall/web run size
+
+      - name: Lighthouse CI (interactive <= 2000ms)
+        working-directory: apps/web
+        run: npx @lhci/cli autorun
 
   cms-e2e:
     name: cms e2e (playwright)

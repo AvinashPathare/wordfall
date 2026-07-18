@@ -7,6 +7,7 @@ coverage
 .superpowers/
 .next
 next-env.d.ts
+.lighthouseci
 
 # design-tokens' dist/ (tokens.css, tokens.rn.json, gallows.json) is
 # generated but committed — it's the package's published output (F1/F2),
@@ -16,5 +17,10 @@ next-env.d.ts
 !packages/design-tokens/dist/
 !packages/design-tokens/dist/**
 
-# Generated at build time by tooling/generate-seed.ts (plan D8) — never hand-written, never committed.
+# Eventually generated at build time by tooling/generate-seed.ts (plan D8),
+# once a live content service exists to generate it from. G1 hand-authors and
+# force-commits packages/content-client/seed/seed.json as a stopgap (apps/web
+# needs a real bundled seed now); this pattern stays so any later
+# regeneration doesn't leave stray untracked diffs, but seed.json itself is
+# `git add -f`'d and IS committed today.
 packages/content-client/seed/

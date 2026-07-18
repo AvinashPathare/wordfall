@@ -1,0 +1,279 @@
+{
+  "schemaVersion": "1.1",
+  "contentVersion": 1,
+  "publishedAt": "2026-07-18T00:00:00.000Z",
+  "config": {
+    "maxWrong": 6
+  },
+  "categories": [
+    {
+      "id": "animals",
+      "name": "Animals",
+      "emoji": "🦁",
+      "color": "#FFB627",
+      "order": 1,
+      "enabled": true,
+      "locale": "en"
+    },
+    {
+      "id": "food",
+      "name": "Food",
+      "emoji": "🍕",
+      "color": "#F0587B",
+      "order": 2,
+      "enabled": true,
+      "locale": "en"
+    },
+    {
+      "id": "space",
+      "name": "Space",
+      "emoji": "🚀",
+      "color": "#A78BFA",
+      "order": 3,
+      "enabled": true,
+      "locale": "en"
+    }
+  ],
+  "words": [
+    {
+      "id": "animals-01",
+      "categoryId": "animals",
+      "text": "LION",
+      "hint": "King of the jungle, known for its mane",
+      "difficulty": "easy",
+      "enabled": true
+    },
+    {
+      "id": "animals-02",
+      "categoryId": "animals",
+      "text": "TIGER",
+      "hint": "Big cat with orange and black stripes",
+      "difficulty": "easy",
+      "enabled": true
+    },
+    {
+      "id": "animals-03",
+      "categoryId": "animals",
+      "text": "ELEPHANT",
+      "hint": "Largest land animal, known for its trunk",
+      "difficulty": "easy",
+      "enabled": true
+    },
+    {
+      "id": "animals-04",
+      "categoryId": "animals",
+      "text": "GIRAFFE",
+      "hint": "Tallest animal, has a very long neck",
+      "difficulty": "medium",
+      "enabled": true
+    },
+    {
+      "id": "animals-05",
+      "categoryId": "animals",
+      "text": "ZEBRA",
+      "hint": "Horse-like animal with black and white stripes",
+      "difficulty": "easy",
+      "enabled": true
+    },
+    {
+      "id": "animals-06",
+      "categoryId": "animals",
+      "text": "PANDA",
+      "hint": "Black and white bear that loves bamboo",
+      "difficulty": "medium",
+      "enabled": true
+    },
+    {
+      "id": "animals-07",
+      "categoryId": "animals",
+      "text": "DOLPHIN",
+      "hint": "Smart sea mammal known for leaping and clicking",
+      "difficulty": "medium",
+      "enabled": true
+    },
+    {
+      "id": "animals-08",
+      "categoryId": "animals",
+      "text": "EAGLE",
+      "hint": "Bird of prey with sharp eyesight",
+      "difficulty": "medium",
+      "enabled": true
+    },
+    {
+      "id": "animals-09",
+      "categoryId": "animals",
+      "text": "RABBIT",
+      "hint": "Long-eared animal known for hopping",
+      "difficulty": "easy",
+      "enabled": true
+    },
+    {
+      "id": "animals-10",
+      "categoryId": "animals",
+      "text": "MONKEY",
+      "hint": "Playful primate that swings from trees",
+      "difficulty": "easy",
+      "enabled": true
+    },
+    {
+      "id": "food-01",
+      "categoryId": "food",
+      "text": "PIZZA",
+      "hint": "Italian dish with cheese and toppings on dough",
+      "difficulty": "easy",
+      "enabled": true
+    },
+    {
+      "id": "food-02",
+      "categoryId": "food",
+      "text": "BURGER",
+      "hint": "A patty served inside a bun",
+      "difficulty": "easy",
+      "enabled": true
+    },
+    {
+      "id": "food-03",
+      "categoryId": "food",
+      "text": "PASTA",
+      "hint": "Italian noodles usually served with sauce",
+      "difficulty": "easy",
+      "enabled": true
+    },
+    {
+      "id": "food-04",
+      "categoryId": "food",
+      "text": "SUSHI",
+      "hint": "Japanese dish with vinegared rice and fish",
+      "difficulty": "medium",
+      "enabled": true
+    },
+    {
+      "id": "food-05",
+      "categoryId": "food",
+      "text": "TACO",
+      "hint": "Folded tortilla filled with meat and toppings",
+      "difficulty": "easy",
+      "enabled": true
+    },
+    {
+      "id": "food-06",
+      "categoryId": "food",
+      "text": "PANCAKE",
+      "hint": "Flat cake cooked on a griddle, served with syrup",
+      "difficulty": "easy",
+      "enabled": true
+    },
+    {
+      "id": "food-07",
+      "categoryId": "food",
+      "text": "MANGO",
+      "hint": "Sweet tropical fruit with orange flesh",
+      "difficulty": "medium",
+      "enabled": true
+    },
+    {
+      "id": "food-08",
+      "categoryId": "food",
+      "text": "CHEESE",
+      "hint": "Dairy product made from milk curds",
+      "difficulty": "easy",
+      "enabled": true
+    },
+    {
+      "id": "food-09",
+      "categoryId": "food",
+      "text": "NOODLES",
+      "hint": "Long thin strands of pasta or dough",
+      "difficulty": "medium",
+      "enabled": true
+    },
+    {
+      "id": "food-10",
+      "categoryId": "food",
+      "text": "BISCUIT",
+      "hint": "Small baked bread, often flaky",
+      "difficulty": "hard",
+      "enabled": true
+    },
+    {
+      "id": "space-01",
+      "categoryId": "space",
+      "text": "PLANET",
+      "hint": "A large body that orbits a star",
+      "difficulty": "easy",
+      "enabled": true
+    },
+    {
+      "id": "space-02",
+      "categoryId": "space",
+      "text": "GALAXY",
+      "hint": "A huge collection of stars and planets",
+      "difficulty": "medium",
+      "enabled": true
+    },
+    {
+      "id": "space-03",
+      "categoryId": "space",
+      "text": "COMET",
+      "hint": "Icy body that grows a glowing tail near the sun",
+      "difficulty": "medium",
+      "enabled": true
+    },
+    {
+      "id": "space-04",
+      "categoryId": "space",
+      "text": "ROCKET",
+      "hint": "Vehicle that launches into space",
+      "difficulty": "easy",
+      "enabled": true
+    },
+    {
+      "id": "space-05",
+      "categoryId": "space",
+      "text": "SATURN",
+      "hint": "Planet famous for its rings",
+      "difficulty": "easy",
+      "enabled": true
+    },
+    {
+      "id": "space-06",
+      "categoryId": "space",
+      "text": "METEOR",
+      "hint": "A streak of light from a falling space rock",
+      "difficulty": "medium",
+      "enabled": true
+    },
+    {
+      "id": "space-07",
+      "categoryId": "space",
+      "text": "ORBIT",
+      "hint": "The curved path an object takes around another",
+      "difficulty": "medium",
+      "enabled": true
+    },
+    {
+      "id": "space-08",
+      "categoryId": "space",
+      "text": "STARDUST",
+      "hint": "Tiny particles of matter left behind by stars",
+      "difficulty": "hard",
+      "enabled": true
+    },
+    {
+      "id": "space-09",
+      "categoryId": "space",
+      "text": "NEBULA",
+      "hint": "A giant cloud of gas and dust in space",
+      "difficulty": "hard",
+      "enabled": true
+    },
+    {
+      "id": "space-10",
+      "categoryId": "space",
+      "text": "ASTRONAUT",
+      "hint": "A person trained to travel and work in space",
+      "difficulty": "medium",
+      "enabled": true
+    }
+  ]
+}

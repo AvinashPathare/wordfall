@@ -1,0 +1,80 @@
+@import '@wordfall/design-tokens/tokens.css';
+
+/* font-display: swap is @fontsource's default for every weight file below. */
+@import '@fontsource/fredoka/500.css';
+@import '@fontsource/fredoka/600.css';
+@import '@fontsource/fredoka/700.css';
+@import '@fontsource/inter/400.css';
+@import '@fontsource/inter/500.css';
+@import '@fontsource/inter/600.css';
+
+:root {
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--wf-color-night);
+  color: var(--wf-color-ink);
+  font-family: var(--wf-font-inter-family), system-ui, sans-serif;
+}
+
+/* Global reduced-motion kill switch (§ global constraints) — every animation
+   and transition anywhere in the app collapses to effectively-instant. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+.splash {
+  display: flex;
+  min-height: 100vh;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 32px;
+  padding: 24px;
+  text-align: center;
+}
+
+.splash__brand {
+  margin: 0;
+  font-family: var(--wf-font-fredoka-family), system-ui, sans-serif;
+  font-weight: 700;
+  font-size: clamp(2.5rem, 8vw, 4rem);
+  color: var(--wf-color-ink);
+}
+
+.splash__play {
+  min-width: 160px;
+  min-height: 44px;
+  padding: 12px 32px;
+  border: none;
+  border-radius: 999px;
+  background: var(--wf-color-gold);
+  color: var(--wf-color-night);
+  font-family: var(--wf-font-fredoka-family), system-ui, sans-serif;
+  font-weight: 600;
+  font-size: 1.25rem;
+  cursor: pointer;
+  transition: transform var(--wf-motion-transition-max) ease;
+}
+
+.splash__play:hover {
+  transform: scale(1.03);
+}
+
+.splash__play:focus-visible {
+  outline: 3px solid var(--wf-color-ink);
+  outline-offset: 3px;
+}

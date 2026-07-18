@@ -81,7 +81,14 @@ function createConfig(options = {}) {
     },
     createTypeScriptParserEntry(),
     {
-      files: ['src/**/*.ts'],
+      // `.tsx` included alongside `.ts`: every package that has called
+      // `createConfig` with `denyGroups` so far only had `.ts` sources under
+      // `src/`, so `src/**/*.ts` alone was never actually a gap until
+      // apps/web (the first consumer whose `src/` is `.tsx`-heavy) — a
+      // `.ts`-only pattern would silently stop enforcing the §2 boundary
+      // (e.g. "apps never import content-schema directly") on component
+      // files.
+      files: ['src/**/*.{ts,tsx}'],
       rules: {
         'no-restricted-imports': denyGroups.length > 0 ? ['error', { patterns: denyGroups }] : 'off',
       },
