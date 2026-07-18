@@ -1,0 +1,29 @@
+{
+  "name": "@wordfall/cms",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "next": "16.2.10",
+    "react": "19.2.7",
+    "react-dom": "19.2.7",
+    "drizzle-orm": "0.45.2",
+    "postgres": "3.4.9",
+    "@wordfall/content-schema": "workspace:*"
+  },
+  "devDependencies": {
+    "@wordfall/config": "workspace:*",
+    "drizzle-kit": "0.31.10",
+    "@electric-sql/pglite": "0.5.4",
+    "vitest": "4.1.10",
+    "@types/node": "^20.17.0",
+    "@types/react": "19.2.17",
+    "typescript": "6.0.3"
+  }
+}

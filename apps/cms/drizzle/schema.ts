@@ -1,0 +1,72 @@
+import { boolean, integer, jsonb, pgTable, serial, text, timestamp } from 'drizzle-orm/pg-core';
+
+/**
+ * Content service database schema (Workstream D). §2 boundary: this file is
+ * consumed only by `src/server/db.ts` (drizzle instance factory) and by
+ * drizzle-kit (migration generation) — never imported by client code.
+ */
+
+export const categories = pgTable('categories', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  slug: text('slug').notNull(),
+  emoji: text('emoji').notNull(),
+  color: text('color').notNull(),
+  sortOrder: integer('sort_order').notNull(),
+  enabled: boolean('enabled').notNull(),
+  locale: text('locale').notNull(),
+});
+
+export const words = pgTable('words', {
+  id: text('id').primaryKey(),
+  categoryId: text('category_id')
+    .notNull()
+    .references(() => categories.id),
+  text: text('text').notNull(),
+  hint: text('hint').notNull(),
+  difficulty: text('difficulty', { enum: ['easy', 'medium', 'hard'] }).notNull(),
+  enabled: boolean('enabled').notNull(),
+});
+
+export const changesets = pgTable('changesets', {
+  id: serial('id').primaryKey(),
+  status: text('status', { enum: ['draft', 'in_review', 'published'] })
+    .notNull()
+    .default('draft'),
+  author: text('author').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const changesetItems = pgTable('changeset_items', {
+  id: serial('id').primaryKey(),
+  changesetId: integer('changeset_id')
+    .notNull()
+    .references(() => changesets.id),
+  entity: text('entity').notNull(),
+  entityId: text('entity_id').notNull(),
+  patch: jsonb('patch').notNull(),
+});
+
+export const publishes = pgTable('publishes', {
+  contentVersion: serial('content_version').primaryKey(),
+  changesetId: integer('changeset_id').references(() => changesets.id),
+  payload: jsonb('payload').notNull(),
+  payloadSha: text('payload_sha').notNull(),
+  publishedBy: text('published_by').notNull(),
+  publishedAt: timestamp('published_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const auditLog = pgTable('audit_log', {
+  id: serial('id').primaryKey(),
+  actor: text('actor').notNull(),
+  action: text('action').notNull(),
+  entity: text('entity').notNull(),
+  before: jsonb('before'),
+  after: jsonb('after'),
+  at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const profiles = pgTable('profiles', {
+  userId: text('user_id').primaryKey(),
+  role: text('role', { enum: ['editor', 'publisher', 'admin'] }).notNull(),
+});

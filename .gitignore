@@ -5,6 +5,8 @@ dist
 coverage
 .env*
 .superpowers/
+.next
+next-env.d.ts
 
 # Generated at build time by tooling/generate-seed.ts (plan D8) — never hand-written, never committed.
 packages/content-client/seed/
