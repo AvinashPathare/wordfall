@@ -16,7 +16,7 @@
     "@vitest/coverage-v8": "4.1.10",
     "eslint": "^9",
     "turbo": "2.10.5",
-    "typescript": "7.0.2",
+    "typescript": "6.0.3",
     "vitest": "4.1.10"
   }
 }

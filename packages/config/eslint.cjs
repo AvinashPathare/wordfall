@@ -1,6 +1,35 @@
 'use strict';
 
+const tsParser = require('@typescript-eslint/parser');
 const noContentLiterals = require('./rules/no-content-literals.cjs');
+
+/**
+ * Shared flat-config entry that wires `@typescript-eslint/parser` onto
+ * `**\/*.{ts,tsx}` files. ESLint's default parser (espree) cannot parse
+ * TypeScript-only syntax (type annotations, etc.) — without this, ESLint
+ * throws a parse error the moment real TypeScript syntax appears, which is
+ * a real config gap, not something a package should work around by ignoring
+ * its own `.ts` files (see commit 9568877 and its revert).
+ *
+ * Only the parser is wired here — not `@typescript-eslint`'s plugin or its
+ * rules, which are out of scope for this fix.
+ *
+ * @param {{ jsx?: boolean }} [options] set `jsx: true` for packages whose
+ *   TypeScript files use JSX (apps' `.tsx` sources), so `no-content-literals`'s
+ *   `JSXText` visitor gets JSX-aware parsing.
+ * @returns {unknown} an ESLint flat-config object
+ */
+function createTypeScriptParserEntry(options = {}) {
+  const { jsx = false } = options;
+
+  return {
+    files: ['**/*.{ts,tsx}'],
+    languageOptions: {
+      parser: tsParser,
+      ...(jsx ? { parserOptions: { ecmaFeatures: { jsx: true } } } : {}),
+    },
+  };
+}
 
 /**
  * Shared ESLint 9+ flat-config factory for Wordfall workspace packages.
@@ -25,6 +54,7 @@ function createConfig(options = {}) {
         sourceType: 'module',
       },
     },
+    createTypeScriptParserEntry(),
     {
       files: ['src/**/*.ts'],
       rules: {
@@ -51,10 +81,10 @@ const FIXED_COLOR_PALETTE = ['#20132B', '#2E1D3D', '#F4ECFF', '#FFB627', '#4ADE8
  *
  *   module.exports = [...createAppConfig(), ...createConfig({ denyGroups })];
  *
- * Returns two entries, mirroring `createConfig`'s shape: a broad matcher that
- * sets `languageOptions` (so the array is self-sufficient even when not
- * combined with `createConfig`), and a `src/**` -scoped matcher that applies
- * the `wordfall/no-content-literals` rule.
+ * Mirrors `createConfig`'s shape: a broad matcher that sets `languageOptions`
+ * (so the array is self-sufficient even when not combined with `createConfig`),
+ * the shared TypeScript-parser entry, and a `src/**` -scoped matcher that
+ * applies the `wordfall/no-content-literals` rule.
  *
  * @returns {unknown[]} an ESLint flat-config array
  */
@@ -67,6 +97,7 @@ function createAppConfig() {
         sourceType: 'module',
       },
     },
+    createTypeScriptParserEntry({ jsx: true }),
     {
       files: ['src/**/*.{ts,tsx}'],
       plugins: {

@@ -14,5 +14,8 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run"
+  },
+  "dependencies": {
+    "@typescript-eslint/parser": "^8.64.0"
   }
 }
