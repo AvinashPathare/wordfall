@@ -13,6 +13,7 @@
     "test": "vitest run"
   },
   "devDependencies": {
-    "@wordfall/config": "workspace:*"
+    "@wordfall/config": "workspace:*",
+    "fast-check": "^4.9.0"
   }
 }
