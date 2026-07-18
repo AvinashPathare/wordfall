@@ -1,4 +1,4 @@
-import type { Ref } from 'react';
+import { useEffect, useRef, type Ref } from 'react';
 import type { Cell } from '@wordfall/game-core';
 import { LetterSlot } from './LetterSlot';
 import styles from './WordBoard.module.css';
@@ -7,6 +7,8 @@ export interface WordBoardProps {
   words: Cell[][];
   boardRef?: Ref<HTMLDivElement>;
 }
+
+const REVEAL_STAGGER_MS = 40;
 
 /**
  * Summary label (§4 a11y): `"<n> letters, <m> words[, <X> revealed]"`.
@@ -27,18 +29,73 @@ function summaryLabel(words: Cell[][]): string {
 }
 
 /**
+ * Distinct unrevealed letters remaining (§ G3b brief step 2, "one letter
+ * left"). Counts distinct *characters*, not cells — a letter occurring at
+ * several still-hidden positions counts once.
+ */
+function distinctUnrevealedLetterCount(words: Cell[][]): number {
+  const unrevealed = new Set(
+    words
+      .flat()
+      .filter((cell) => cell.kind === 'letter' && !cell.revealed)
+      .map((cell) => cell.char)
+  );
+  return unrevealed.size;
+}
+
+/**
  * The hangman board (§3 game-core `RoundState.words`). Renders one
  * `word-group` container per space-separated word; each group is
  * unbreakable (F-PLAY-03 — the board wraps *between* groups, never inside
  * one), while the board itself wraps freely between groups.
  */
 export function WordBoard({ words, boardRef }: WordBoardProps): React.JSX.Element {
+  // Reveal cascade (§ G3b brief step 2): a single guess can reveal several
+  // cells at once (every occurrence of the guessed letter). Each *newly*
+  // revealed cell — one that wasn't revealed as of the previous render —
+  // gets a staggered `animation-delay` (orderIndex * 40ms, board reading
+  // order) on its one-shot pop animation.
+  //
+  // `previousWordsRef` is only ever written by the effect below, which
+  // commits *after* this render's JSX (including the cascade computation
+  // right here) has already been produced — so during this render,
+  // `previousWordsRef.current` still holds the *previous* commit's `words`,
+  // which is exactly the "what was revealed before this guess landed"
+  // comparison needed. A freshly started round always begins with every
+  // letter cell `revealed: false`, so this never misfires across an
+  // unrelated round change (nothing to newly-reveal at zero).
+  const previousWordsRef = useRef<Cell[][] | null>(null);
+  const previous = previousWordsRef.current;
+
+  let cascadeIndex = 0;
+  const revealDelays: Array<Array<number | undefined>> = words.map((group, groupIndex) =>
+    group.map((cell, cellIndex) => {
+      if (cell.kind !== 'letter' || !cell.revealed) {
+        return undefined;
+      }
+      const wasRevealed = previous?.[groupIndex]?.[cellIndex]?.revealed ?? false;
+      if (wasRevealed) {
+        return undefined;
+      }
+      const delay = cascadeIndex * REVEAL_STAGGER_MS;
+      cascadeIndex += 1;
+      return delay;
+    })
+  );
+
+  useEffect(() => {
+    previousWordsRef.current = words;
+  });
+
+  const pulse = distinctUnrevealedLetterCount(words) === 1;
+  const boardClassName = pulse ? `${styles.board} ${styles.pulse}` : styles.board;
+
   return (
-    <div ref={boardRef} className={styles.board} role="group" aria-label={summaryLabel(words)}>
+    <div ref={boardRef} className={boardClassName} role="group" aria-label={summaryLabel(words)}>
       {words.map((group, groupIndex) => (
         <div key={groupIndex} data-testid="word-group" className={styles.group}>
           {group.map((cell, cellIndex) => (
-            <LetterSlot key={cellIndex} cell={cell} />
+            <LetterSlot key={cellIndex} cell={cell} revealDelayMs={revealDelays[groupIndex]?.[cellIndex]} />
           ))}
         </div>
       ))}

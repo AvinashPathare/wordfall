@@ -12,3 +12,21 @@
   white-space: nowrap;
   gap: 4px;
 }
+
+/* "One letter left" pulse (§ G3b brief step 2): transform-only, so it stays
+   within the global motion rule; zeroed globally under
+   prefers-reduced-motion via styles/global.css. */
+.pulse {
+  animation: board-pulse 900ms ease-in-out infinite;
+}
+
+@keyframes board-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+
+  50% {
+    transform: scale(1.02);
+  }
+}

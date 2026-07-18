@@ -5,6 +5,9 @@ export interface KeyboardProps {
   guessed: string[];
   wrongGuesses: string[];
   onGuess: (letter: string) => void;
+  /** Folded G3a-review item — see `KeyCap`'s `pressed` prop. */
+  pressedLetter?: string | null | undefined;
+  onPressedAnimationEnd?: (() => void) | undefined;
 }
 
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
@@ -25,11 +28,24 @@ function stateFor(letter: string, guessed: string[], wrongGuesses: string[]): Ke
  * `wrongGuesses` the subset that missed, so "correct" is "guessed but not
  * wrong").
  */
-export function Keyboard({ guessed, wrongGuesses, onGuess }: KeyboardProps): React.JSX.Element {
+export function Keyboard({
+  guessed,
+  wrongGuesses,
+  onGuess,
+  pressedLetter = null,
+  onPressedAnimationEnd,
+}: KeyboardProps): React.JSX.Element {
   return (
     <div className={styles.keyboard} role="group" aria-label="Keyboard">
       {ALPHABET.map((letter) => (
-        <KeyCap key={letter} letter={letter} state={stateFor(letter, guessed, wrongGuesses)} onPress={onGuess} />
+        <KeyCap
+          key={letter}
+          letter={letter}
+          state={stateFor(letter, guessed, wrongGuesses)}
+          onPress={onGuess}
+          pressed={letter === pressedLetter}
+          onAnimationEnd={onPressedAnimationEnd}
+        />
       ))}
     </div>
   );

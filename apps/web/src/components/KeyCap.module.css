@@ -41,3 +41,18 @@
 .strike {
   text-decoration: line-through;
 }
+
+/* Transient keypress-flash animation (folded G3a-review item): applied via
+   the `pressed` prop for BOTH click and physical-keydown guesses, unlike
+   the `:active` transition above which only ever covers a live mouse/touch
+   press. Same 90ms / scale token as `:active`. Zeroed globally under
+   prefers-reduced-motion via styles/global.css. */
+.pressed {
+  animation: keypress-flash var(--wf-motion-keypress) ease;
+}
+
+@keyframes keypress-flash {
+  50% {
+    transform: scale(var(--wf-motion-keypress-scale));
+  }
+}
