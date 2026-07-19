@@ -648,6 +648,23 @@ describe('publishChangeset — advisory lock (M3-2)', () => {
     expect(calls[0]?.toLowerCase()).toContain('pg_advisory_xact_lock');
   });
 
+  it('SELECT pg_advisory_xact_lock(42) is also the first statement inside the rollbackTo transaction — a rollback writes the same nextContentVersion + publishes sequence and must serialize against concurrent publishes', async () => {
+    const { db, calls } = await createSpyDb();
+    await seedContent(db);
+    const changesetId = await seedChangeset(db);
+    const { purge } = makePurge();
+    await publishChangeset(db, makeSession(), changesetId, {
+      purge,
+      now: () => new Date('2026-07-18T10:00:00.000Z'),
+    });
+
+    calls.length = 0;
+    await rollbackTo(db, makeSession(), 1, { purge, now: () => new Date('2026-07-18T12:00:00.000Z') });
+
+    expect(calls.length).toBeGreaterThan(0);
+    expect(calls[0]?.toLowerCase()).toContain('pg_advisory_xact_lock');
+  });
+
   it('the lock statement executes without error on a real PGlite connection (proves the call is valid SQL, not just well-ordered)', async () => {
     const db = await createTestDb();
     await expect(

@@ -75,13 +75,14 @@ const PUBLISH_CONFIG = { maxWrong: 6, minSupportedSchema: '1.0', killSwitch: fal
 
 /**
  * M3-2: single publish pipeline — one global lock key. `publishChangeset`
- * takes `pg_advisory_xact_lock(PUBLISH_LOCK_KEY)` as the FIRST statement of
- * its transaction so two editors publishing concurrently can't interleave
- * their snapshot writes (e.g. both reading the same `nextContentVersion`
- * before either commits). `pg_advisory_xact_lock` releases automatically on
- * commit or rollback, so there's nothing to unlock and no timeout to tune —
- * one fixed key for the one publish pipeline this process has, not a
- * configurable resource.
+ * AND `rollbackTo` (the only two writers to `publishes`) each take
+ * `pg_advisory_xact_lock(PUBLISH_LOCK_KEY)` as the FIRST statement of their
+ * transaction so two concurrent version-producing writes can't interleave
+ * (e.g. both reading the same `nextContentVersion` before either commits —
+ * publish vs publish, or the canary's rollback racing an editor's publish).
+ * `pg_advisory_xact_lock` releases automatically on commit or rollback, so
+ * there's nothing to unlock and no timeout to tune — one fixed key for the
+ * one publish pipeline this process has, not a configurable resource.
  */
 const PUBLISH_LOCK_KEY = 42;
 
@@ -223,6 +224,11 @@ export async function rollbackTo(
   const result = await db.transaction(async (tx): Promise<
     { contentVersion: number; etag: string } | { skipped: true }
   > => {
+    // Same lock as publishChangeset — a rollback writes the same
+    // `nextContentVersion` + `publishes` sequence, so it must serialize
+    // against concurrent publishes too. See PUBLISH_LOCK_KEY's docstring.
+    await tx.execute(sql`select pg_advisory_xact_lock(${PUBLISH_LOCK_KEY})`);
+
     if (deps.ifLatestIs !== undefined) {
       const [latestRow] = await tx
         .select({ contentVersion: publishes.contentVersion })
