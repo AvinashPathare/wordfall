@@ -140,6 +140,28 @@ describe('Settings screen', () => {
       await waitFor(() => expect(soundSwitch).toHaveAttribute('aria-checked', 'true'));
       expect(soundSwitch).toBeEnabled();
     });
+
+    it('a rejected reduceMotionOverride persist reverts the data-reduce-motion attribute along with the switch (M3-4 re-review: attribute and switch must never disagree)', async () => {
+      const flakyStore: SettingsStore = {
+        get: vi.fn(() => Promise.resolve<Settings>({ sound: true, haptics: true, reduceMotionOverride: true })),
+        set: vi.fn(() => Promise.reject(new Error('write failed'))),
+      };
+      const services = { ...buildStubServices(), settings: flakyStore };
+      const user = userEvent.setup();
+
+      renderSettings(services);
+      const motionSwitch = await screen.findByRole('switch', { name: 'Reduce motion' });
+      await waitFor(() => expect(motionSwitch).toHaveAttribute('aria-checked', 'true'));
+      // Mount-seeding applied the persisted 'true' — the dangerous direction
+      // is turning it OFF and having the write fail: without the revert, the
+      // switch snaps back to "on" while motion actually runs at full speed.
+      document.documentElement.setAttribute('data-reduce-motion', 'true');
+
+      await user.click(motionSwitch);
+
+      await waitFor(() => expect(motionSwitch).toHaveAttribute('aria-checked', 'true'));
+      expect(document.documentElement.getAttribute('data-reduce-motion')).toBe('true');
+    });
   });
 
   describe('Reduce motion override — immediate DOM attribute + persisted store', () => {

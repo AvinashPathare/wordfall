@@ -184,12 +184,16 @@ export function Settings(): React.JSX.Element {
         .catch(() => {
           // The write never actually landed — roll back the optimistic
           // toggle so the switch stops claiming a value that was never
-          // persisted. (The `data-reduce-motion` DOM attribute applied
-          // synchronously above, per this screen's deliberate
-          // "Reduce-motion override propagation" design documented on the
-          // component, is left as-is here — reverting it is a separate,
-          // pre-existing concern this fix doesn't expand into.)
+          // persisted, AND revert the `data-reduce-motion` DOM attribute
+          // applied synchronously above (M3-4 re-review): without this,
+          // a failed turn-OFF leaves the switch showing "on" while motion
+          // actually runs at full speed — silently claiming an a11y
+          // protection that isn't applied. Switch state and attribute must
+          // never disagree.
           setValues((current) => (current && previousValue !== undefined ? { ...current, [key]: previousValue } : current));
+          if (key === 'reduceMotionOverride' && previousValue !== undefined) {
+            applyReduceMotionOverride(previousValue);
+          }
         })
         .finally(() => {
           setPending((current) => {
