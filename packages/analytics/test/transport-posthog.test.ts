@@ -180,6 +180,29 @@ describe('createPostHogTransport — live transport', () => {
     expect(secondId).not.toBe(firstId);
   });
 
+  it('threads a custom generateId (M3-8 Hermes fix) through to the persisted install id used as distinct_id', async () => {
+    // Doesn't (can't) prove Hermes's actual `crypto.randomUUID` availability —
+    // this is a jsdom/Node vitest environment, not Hermes. What it DOES prove
+    // is the wiring: `createPostHogTransport` really does pass a caller-
+    // supplied generator all the way through to the persisted install id
+    // (rather than the default `crypto.randomUUID` silently winning), which
+    // is exactly the seam apps/mobile's composition root uses to inject
+    // expo-crypto's `Crypto.randomUUID()` instead.
+    const storage = new MemoryKeyValue();
+    const fetchFn = fetchFnReturning(ok);
+    let calls = 0;
+    const generateId = () => `injected-${++calls}`;
+    const transport = createPostHogTransport({ apiKey: API_KEY, host: HOST, fetchFn, storage, isOnline: () => true, generateId });
+
+    transport.track(roundStart);
+
+    await vi.waitFor(() => expect(fetchFn).toHaveBeenCalledTimes(1));
+    const distinctId = await storage.get(INSTALL_ID_STORAGE_KEY);
+    expect(distinctId).toBe('injected-1');
+    const [, init] = vi.mocked(fetchFn).mock.calls[0] as [string, FetchInitLike];
+    expect((JSON.parse(init.body ?? '{}') as { distinct_id: string }).distinct_id).toBe('injected-1');
+  });
+
   it('treats a rejected fetchFn the same as a failed send (queue stays intact for the next trigger)', async () => {
     const storage = new MemoryKeyValue();
     const fetchFn: FetchLike = vi.fn(async () => {

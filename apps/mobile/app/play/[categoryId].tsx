@@ -135,7 +135,7 @@ export default function Play(): React.JSX.Element {
 
   // H8: one `SoundManager`/haptics controller per Play mount (lazily built —
   // see `src/lib/sound.ts`'s own doc comment for why constructing it is
-  // cheap and doesn't itself touch `expo-av`). `useServices()` doesn't carry
+  // cheap and doesn't itself touch `expo-audio`). `useServices()` doesn't carry
   // a shared instance across screens (that would need `services.tsx`/
   // `_layout.tsx` wiring, outside this task's file discipline) — a fresh
   // instance per Play mount is fine, since Play only mounts once per

@@ -12,19 +12,31 @@
  * the pattern matches on a leading `react-native` substring. No override
  * needed here — see H1's report for the empirical spike this relied on.
  *
- * moduleNameMapper (H2 + H3a, reconciled at merge): `@wordfall/game-hooks`
- * resolves its OWN `react` from its own node_modules (react@19.2.7, its
- * devDependency) while apps/mobile pins react@19.2.3 (Expo SDK 57's
- * requirement) — two separate physical React module instances. Jest resolves
- * modules the plain Node.js way (walking up `node_modules` from each
- * importing file's physical location), so a real `@wordfall/game-hooks`
- * hook render dispatches against a different React instance than the one
- * that rendered the tree — `resolveDispatcher()` throws "Invalid hook call"
- * (reproduced RED in both H2 and H3a before this mapper; see their reports).
+ * moduleNameMapper (H2 + H3a, reconciled at merge): originally written when
+ * `@wordfall/game-hooks` resolved its OWN `react` from its own node_modules
+ * (react@19.2.7, its devDependency at the time) while apps/mobile pinned
+ * react@19.2.3 (Expo SDK 57's requirement) — two separate physical React
+ * module instances. Jest resolves modules the plain Node.js way (walking up
+ * `node_modules` from each importing file's physical location), so a real
+ * `@wordfall/game-hooks` hook render dispatched against a different React
+ * instance than the one that rendered the tree — `resolveDispatcher()` threw
+ * "Invalid hook call" (reproduced RED in both H2 and H3a before this mapper;
+ * see their reports).
  *
- * VERIFIED: Metro's bundler resolution does NOT have the same two-React
- * problem — confirmed by inspecting the actual production artifact, not by
- * re-reading config. `pnpm --filter @wordfall/mobile exec expo export
+ * M3-8: `packages/game-hooks/package.json`'s own `react` devDependency is now
+ * pinned to the exact same `19.2.3` apps/mobile uses (was `^19.2.7`) — the
+ * two-physical-copies mismatch described above no longer exists at the
+ * package.json level (verified: `packages/game-hooks/node_modules/react` and
+ * `apps/mobile/node_modules/react` now resolve to the identical
+ * `.pnpm/react@19.2.3/node_modules/react` directory). The mapper below STAYS
+ * anyway, per the M3-8 brief's own "belt-and-braces" framing — it costs
+ * nothing while versions agree, and keeps Jest correct the moment they next
+ * drift apart (e.g. a future one-sided version bump on either package).
+ *
+ * VERIFIED (pre-M3-8, when the versions still actually differed): Metro's
+ * bundler resolution does NOT have the same two-React problem — confirmed by
+ * inspecting the actual production artifact, not by re-reading config.
+ * `pnpm --filter @wordfall/mobile exec expo export
  * --platform android --source-maps --output-dir dist-export` (reproduced
  * again with `--clear` to rule out a stale cache; both runs produced the
  * byte-identical bundle hash `entry-f0d5d36deb20ce119105658cae46bcd3.hbc`)
@@ -39,9 +51,10 @@
  * (/packages/game-hooks/src/{index,use-categories,use-content-sync,use-game-round}.ts)
  * — the exact file whose `import { useState, ... } from 'react'` was the
  * concern — and it resolves into that same single 19.2.3 copy, not its own
- * devDependency (react@19.2.7, physically at
- * packages/game-hooks/node_modules/react -> .pnpm/react@19.2.7). The likely
- * mechanism: apps/mobile/metro.config.js pins
+ * devDependency (react@19.2.7 at the time this was verified, physically at
+ * packages/game-hooks/node_modules/react -> .pnpm/react@19.2.7 — see the
+ * M3-8 note above for why that devDependency is 19.2.3 now, same as
+ * apps/mobile). The likely mechanism: apps/mobile/metro.config.js pins
  * `resolver.nodeModulesPaths = [apps/mobile/node_modules, <repo root>/node_modules]`
  * for this monorepo's `@wordfall/*` raw-TS-source packages, and in practice
  * (verified empirically here, since metro-resolver's hierarchical walk is

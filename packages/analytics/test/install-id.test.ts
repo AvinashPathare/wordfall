@@ -56,4 +56,53 @@ describe('KeyValueInstallId', () => {
     expect(id).toMatch(UUID_PATTERN);
     expect(await storage.get(INSTALL_ID_STORAGE_KEY)).toBe(id);
   });
+
+  // M3-8 (Hermes `crypto.randomUUID` landmine, M3-5 review): mobile's JS
+  // engine (Hermes) very likely does not implement `crypto.randomUUID` — a
+  // hardcoded call would throw a TypeError that PostHogTransport's
+  // fire-and-forget `.catch()` silently swallows, so mobile analytics would
+  // never send a single event with no visible error anywhere.
+  // `KeyValueInstallId`'s second constructor argument lets callers inject a
+  // different id generator (apps/mobile wires expo-crypto's
+  // `Crypto.randomUUID()`); omitting it keeps the default `crypto.randomUUID`
+  // — zero behavior change for every existing caller (web, and every test
+  // above this one).
+  describe('injected generateId', () => {
+    it('uses the injected generator instead of crypto.randomUUID when provided', async () => {
+      const storage = new MemoryKeyValue();
+      let calls = 0;
+      const generateId = () => `fixed-id-${++calls}`;
+      const installId = new KeyValueInstallId(storage, generateId);
+
+      const id = await installId.get();
+
+      expect(id).toBe('fixed-id-1');
+      expect(calls).toBe(1);
+    });
+
+    it('does not call the injected generator again on subsequent get() calls', async () => {
+      const storage = new MemoryKeyValue();
+      const generateId = () => 'fixed-id';
+      const installId = new KeyValueInstallId(storage, generateId);
+
+      await installId.get();
+      const second = await installId.get();
+
+      expect(second).toBe('fixed-id');
+    });
+
+    it('reset() also uses the injected generator', async () => {
+      const storage = new MemoryKeyValue();
+      const ids = ['first-id', 'second-id'];
+      let i = 0;
+      const generateId = () => ids[i++] ?? 'overflow';
+      const installId = new KeyValueInstallId(storage, generateId);
+      await installId.get();
+
+      const next = await installId.reset();
+
+      expect(next).toBe('second-id');
+      expect(await storage.get(INSTALL_ID_STORAGE_KEY)).toBe('second-id');
+    });
+  });
 });

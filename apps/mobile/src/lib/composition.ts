@@ -7,7 +7,7 @@ import {
   type ContentSnapshot,
 } from '@wordfall/content-client';
 import { createMmkvLike } from './storage';
-import { NoopAnalytics } from './analytics';
+import { createAnalytics } from './analytics';
 import { KeyValueSettingsStore, type Services } from './services';
 
 /**
@@ -41,7 +41,10 @@ export function buildServices(seed: ContentSnapshot): Services {
     recent: new KeyValueRecentWordsStore(keyValue),
     stats: new KeyValueStatsStore(keyValue),
     settings: new KeyValueSettingsStore(keyValue),
-    analytics: new NoopAnalytics(),
+    // M3-8: real PostHog transport when EXPO_PUBLIC_POSTHOG_KEY is set,
+    // else the existing NoopAnalytics — see createAnalytics's own doc
+    // comment (src/lib/analytics.ts) for the full wiring rationale.
+    analytics: createAnalytics(keyValue),
   };
 
   // E2E seam (H global constraints — "active ONLY when

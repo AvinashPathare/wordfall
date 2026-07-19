@@ -39,7 +39,7 @@ interface ExpoHapticsModule {
  * stable value, never a new object every render.
  *
  * `expo-haptics` itself is lazily `require()`d (the same pattern
- * `src/lib/sound.ts` uses for `expo-av`) only once a `tick()` call has
+ * `src/lib/sound.ts` uses for `expo-audio`) only once a `tick()` call has
  * already confirmed `haptics` is enabled, and cached for reuse — never at
  * module load, never for a player who has haptics off all session.
  */

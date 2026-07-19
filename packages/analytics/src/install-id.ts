@@ -12,15 +12,30 @@ export interface InstallId {
 }
 
 /**
- * `InstallId` over a `KeyValue` port: a `crypto.randomUUID()` persisted
- * under `INSTALL_ID_STORAGE_KEY`. `get()` is a read, and only writes
- * (create-then-persist) the first time it's ever called for a given
- * storage. `reset()` always writes: generating a new uuid and persisting it
- * in a single `set` call is enough atomicity for this — there's no prior
- * value to reconcile against.
+ * `InstallId` over a `KeyValue` port: an id (`crypto.randomUUID()` by
+ * default) persisted under `INSTALL_ID_STORAGE_KEY`. `get()` is a read, and
+ * only writes (create-then-persist) the first time it's ever called for a
+ * given storage. `reset()` always writes: generating a new id and
+ * persisting it in a single `set` call is enough atomicity for this —
+ * there's no prior value to reconcile against.
+ *
+ * `generateId` (M3-8, M3-5 review — the Hermes `crypto.randomUUID` landmine):
+ * injectable, defaulting to `crypto.randomUUID` — zero behavior change for
+ * every caller that doesn't pass one. Mobile's JS engine (Hermes) very
+ * likely does NOT implement `crypto.randomUUID` (Hermes targets the ES spec,
+ * not the WHATWG Crypto spec browsers/Node ship), and a hardcoded call would
+ * throw a TypeError that `PostHogTransport.schedule()`'s fire-and-forget
+ * `.catch(() => undefined)` silently swallows — mobile analytics would never
+ * send a single event, with no visible error anywhere. `createPostHogTransport`
+ * threads its own optional `generateId` option through to here; apps/mobile's
+ * composition root wires it to expo-crypto's `Crypto.randomUUID()` (a real
+ * native implementation, not a Hermes-runtime built-in).
  */
 export class KeyValueInstallId implements InstallId {
-  constructor(private readonly storage: KeyValue) {}
+  constructor(
+    private readonly storage: KeyValue,
+    private readonly generateId: () => string = () => crypto.randomUUID()
+  ) {}
 
   async get(): Promise<string> {
     const existing = await this.storage.get(INSTALL_ID_STORAGE_KEY);
@@ -33,7 +48,7 @@ export class KeyValueInstallId implements InstallId {
   }
 
   private async regenerate(): Promise<string> {
-    const id = crypto.randomUUID();
+    const id = this.generateId();
     await this.storage.set(INSTALL_ID_STORAGE_KEY, id);
     return id;
   }

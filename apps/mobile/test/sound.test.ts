@@ -6,21 +6,23 @@ import type { Settings, SettingsStore } from '@wordfall/content-client';
 // `mock`-prefixed (babel-plugin-jest-hoist's allowlist for identifiers
 // readable from inside a hoisted `jest.mock()` factory — see
 // `apps/mobile/test/overlay.test.tsx`'s own file comment for the general
-// hoisting mechanism this relies on, applied here to `expo-av` instead of
+// hoisting mechanism this relies on, applied here to `expo-audio` instead of
 // `react-native-reanimated`). `createSoundManager` (imported below, AFTER
-// this mock is registered) does a lazy, function-scoped `require('expo-av')`
+// this mock is registered) does a lazy, function-scoped `require('expo-audio')`
 // — this mock only needs to intercept that eventual `require()` call, not
 // any static top-level import, so no import-order concern applies here the
 // way it does for `react-native-reanimated` + `expo-router/testing-library`
 // in that other file.
-const mockCreateAsync = jest.fn<(source: number) => Promise<{ sound: { replayAsync: () => Promise<void> } }>>();
+//
+// jest-expo's generic native-module auto-mock (setup.js) intercepts
+// `requireNativeModule`/`requireOptionalNativeModule` calls, not a plain
+// named export like `createAudioPlayer` — so, same as the previous
+// `expo-av` port, this needs its own explicit hand-mock rather than relying
+// on jest-expo's automatic one.
+const mockCreateAudioPlayer = jest.fn<(source: number) => { play: () => void; seekTo: (seconds: number) => Promise<void> }>();
 
-jest.mock('expo-av', () => ({
-  Audio: {
-    Sound: {
-      createAsync: (source: number) => mockCreateAsync(source),
-    },
-  },
+jest.mock('expo-audio', () => ({
+  createAudioPlayer: (source: number) => mockCreateAudioPlayer(source),
 }));
 
 import { createSoundManager, type SoundCue } from '../src/lib/sound';
@@ -43,16 +45,16 @@ function flushMicrotasks(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
-describe('createSoundManager (H8)', () => {
-  let createdSounds: Array<{ replayAsync: jest.Mock }>;
+describe('createSoundManager (H8, ported to expo-audio for M3-8)', () => {
+  let createdSounds: Array<{ play: jest.Mock; seekTo: jest.Mock }>;
 
   beforeEach(() => {
     createdSounds = [];
-    mockCreateAsync.mockReset();
-    mockCreateAsync.mockImplementation(async () => {
-      const sound = { replayAsync: jest.fn(async () => undefined) };
-      createdSounds.push(sound);
-      return { sound };
+    mockCreateAudioPlayer.mockReset();
+    mockCreateAudioPlayer.mockImplementation(() => {
+      const player = { play: jest.fn(), seekTo: jest.fn(async () => undefined) };
+      createdSounds.push(player);
+      return player;
     });
   });
 
@@ -62,28 +64,30 @@ describe('createSoundManager (H8)', () => {
     expect(manager.play('key')).toBeUndefined();
   });
 
-  it('sound=false: play() never loads or plays — Audio.Sound.createAsync is never called', async () => {
+  it('sound=false: play() never loads or plays — createAudioPlayer is never called', async () => {
     const manager = createSoundManager(fakeSettings({ sound: false }));
 
     manager.play('key');
     await flushMicrotasks();
 
-    expect(mockCreateAsync).not.toHaveBeenCalled();
+    expect(mockCreateAudioPlayer).not.toHaveBeenCalled();
     expect(createdSounds).toHaveLength(0);
   });
 
-  it('sound=true: the first play() for a cue lazily loads it exactly once', async () => {
+  it('sound=true: the first play() for a cue lazily loads it exactly once, seeking to 0 before playing (replay-from-start semantics)', async () => {
     const manager = createSoundManager(fakeSettings({ sound: true }));
 
     manager.play('key');
     await flushMicrotasks();
 
-    expect(mockCreateAsync).toHaveBeenCalledTimes(1);
+    expect(mockCreateAudioPlayer).toHaveBeenCalledTimes(1);
     expect(createdSounds).toHaveLength(1);
-    expect(createdSounds[0]!.replayAsync).toHaveBeenCalledTimes(1);
+    expect(createdSounds[0]!.seekTo).toHaveBeenCalledTimes(1);
+    expect(createdSounds[0]!.seekTo).toHaveBeenCalledWith(0);
+    expect(createdSounds[0]!.play).toHaveBeenCalledTimes(1);
   });
 
-  it('a second play() of the SAME cue reuses the cached Sound — no second createAsync call, replayAsync called again', async () => {
+  it('a second play() of the SAME cue reuses the cached player — no second createAudioPlayer call, seekTo+play called again', async () => {
     const manager = createSoundManager(fakeSettings({ sound: true }));
 
     manager.play('key');
@@ -91,19 +95,20 @@ describe('createSoundManager (H8)', () => {
     manager.play('key');
     await flushMicrotasks();
 
-    expect(mockCreateAsync).toHaveBeenCalledTimes(1);
+    expect(mockCreateAudioPlayer).toHaveBeenCalledTimes(1);
     expect(createdSounds).toHaveLength(1);
-    expect(createdSounds[0]!.replayAsync).toHaveBeenCalledTimes(2);
+    expect(createdSounds[0]!.seekTo).toHaveBeenCalledTimes(2);
+    expect(createdSounds[0]!.play).toHaveBeenCalledTimes(2);
   });
 
-  it('plays each distinct cue through its own independently-loaded Sound', async () => {
+  it('plays each distinct cue through its own independently-loaded player', async () => {
     const manager = createSoundManager(fakeSettings({ sound: true }));
 
     manager.play('correct');
     manager.play('wrong');
     await flushMicrotasks();
 
-    expect(mockCreateAsync).toHaveBeenCalledTimes(2);
+    expect(mockCreateAudioPlayer).toHaveBeenCalledTimes(2);
     expect(createdSounds).toHaveLength(2);
   });
 
@@ -113,26 +118,29 @@ describe('createSoundManager (H8)', () => {
 
     manager.play('key');
     await flushMicrotasks();
-    expect(mockCreateAsync).not.toHaveBeenCalled();
+    expect(mockCreateAudioPlayer).not.toHaveBeenCalled();
 
     settings.setSound(true);
     manager.play('key');
     await flushMicrotasks();
 
-    expect(mockCreateAsync).toHaveBeenCalledTimes(1);
+    expect(mockCreateAudioPlayer).toHaveBeenCalledTimes(1);
   });
 
-  it('swallows a createAsync rejection — a failed sound never surfaces to the caller', async () => {
-    mockCreateAsync.mockRejectedValueOnce(new Error('boom'));
+  it('swallows a createAudioPlayer throw — a failed sound never surfaces to the caller', async () => {
+    mockCreateAudioPlayer.mockImplementationOnce(() => {
+      throw new Error('boom');
+    });
     const manager = createSoundManager(fakeSettings({ sound: true }));
 
     expect(() => manager.play('win')).not.toThrow();
     await flushMicrotasks();
   });
 
-  it('swallows a replayAsync rejection too', async () => {
-    mockCreateAsync.mockImplementationOnce(async () => ({
-      sound: { replayAsync: jest.fn(async () => Promise.reject(new Error('boom'))) },
+  it('swallows a seekTo rejection too', async () => {
+    mockCreateAudioPlayer.mockImplementationOnce(() => ({
+      play: jest.fn(),
+      seekTo: jest.fn(async () => Promise.reject(new Error('boom'))),
     }));
     const manager = createSoundManager(fakeSettings({ sound: true }));
 

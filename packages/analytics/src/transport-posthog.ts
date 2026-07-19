@@ -42,8 +42,32 @@ export interface PostHogTransportOptions {
   storage: KeyValue;
   /** Connectivity signal the transport polls before every send attempt (and re-polls on the next trigger after a failure — no internal retry loop). */
   isOnline: () => boolean;
+  /**
+   * Install-id generator, forwarded to `KeyValueInstallId` (see that class's
+   * doc comment for the full derivation). Optional — defaults to
+   * `crypto.randomUUID`, so every caller that doesn't pass this gets
+   * identical behavior to before this option existed (zero change on web).
+   * apps/mobile's composition root passes expo-crypto's `Crypto.randomUUID()`
+   * here instead, because Hermes (React Native's JS engine) very likely
+   * doesn't implement the global `crypto.randomUUID` this defaults to, and
+   * this transport's fire-and-forget error handling would otherwise swallow
+   * the resulting TypeError silently — see `install-id.ts`'s doc comment.
+   */
+  generateId?: () => string;
 }
 
+// The classic single-event PostHog capture endpoint (`POST /capture/`, one
+// event per request body), chosen over both `/batch/` (PostHog's multi-event
+// endpoint) and the newer `/i/v0/e/` ingestion endpoint: this transport
+// already serializes sends one at a time through `PersistentQueue.flush`
+// (never batches multiple events into one request), so `/batch/`'s only
+// actual advantage — fewer round-trips for multiple events — buys nothing
+// here without also rewriting the queue to batch, which is more machinery
+// than a per-tracked-event, mostly-idle mobile/web game needs. `/capture/`
+// is also the most broadly supported shape across self-hosted and
+// PostHog-compatible backends (some don't implement the newer endpoints at
+// all), which matters more here than shaving bytes off a request that's
+// already tiny. Full derivation in the M3-5 report.
 const CAPTURE_PATH = '/capture/';
 
 /** The existing no-op contract (see apps' placeholder `NoopAnalytics`): tracking does nothing observable. */
@@ -79,9 +103,9 @@ class PostHogTransport implements Analytics {
   private readonly installId: KeyValueInstallId;
   private chain: Promise<void> = Promise.resolve();
 
-  constructor(private readonly options: ResolvedOptions, storage: KeyValue) {
+  constructor(private readonly options: ResolvedOptions, storage: KeyValue, generateId?: () => string) {
     this.queue = new PersistentQueue(storage);
-    this.installId = new KeyValueInstallId(storage);
+    this.installId = new KeyValueInstallId(storage, generateId);
   }
 
   track(event: AnalyticsEvent): void {
@@ -140,5 +164,6 @@ export function createPostHogTransport(options: PostHogTransportOptions): Analyt
   return new PostHogTransport(
     { apiKey: options.apiKey, host: options.host, fetchFn: options.fetchFn, isOnline: options.isOnline },
     options.storage,
+    options.generateId,
   );
 }

@@ -16,7 +16,7 @@ import seedJson from '@wordfall/content-client/seed/seed.json';
 import { ServicesProvider, type Services } from './app/services';
 import { ContentSync } from './app/sync';
 import { router } from './app/router';
-import { NoopAnalytics } from './lib/analytics';
+import { createAnalytics } from './lib/analytics';
 import { applyReduceMotionOverride } from './lib/motion';
 import './styles/global.css';
 
@@ -50,7 +50,10 @@ const services: Services = {
   recent: new KeyValueRecentWordsStore(keyValue),
   stats: new KeyValueStatsStore(keyValue),
   settings,
-  analytics: new NoopAnalytics(),
+  // M3-8: real PostHog transport when VITE_POSTHOG_KEY is set, else the
+  // existing NoopAnalytics — see createAnalytics's own doc comment
+  // (src/lib/analytics.ts) for the full wiring rationale.
+  analytics: createAnalytics(keyValue),
 };
 
 // G6/M3-4 boot-seed (mirrors apps/mobile/app/_layout.tsx's identical step):

@@ -6,6 +6,33 @@ import baseConfig from '@wordfall/config/vitest-preset';
 export default mergeConfig(
   baseConfig,
   defineConfig({
+    resolve: {
+      // M3-8 (react alignment): @wordfall/game-hooks pins its own `react`
+      // devDependency to exactly 19.2.3 (matching apps/mobile's Expo SDK 57
+      // requirement — see apps/mobile/jest.config.js's comment for the full
+      // derivation), which no longer satisfies apps/web's own `^19.2.7`. pnpm
+      // can no longer collapse both into one physical `node_modules/react`
+      // directory, so a bare `import ... from 'react'` inside game-hooks'
+      // OWN source (packages/game-hooks/src/*.ts) resolves — via plain
+      // Node-style upward directory walk from that file's real location —
+      // to game-hooks' own nested copy (19.2.3), a different physical
+      // instance than the react@19.2.7 apps/web's own code and react-dom
+      // resolve to. Two live React instances in one render tree is exactly
+      // the "Cannot read properties of null (reading 'useState')" crash
+      // (React's hook dispatcher lives on the react package's internal
+      // module state, so react-dom and the component calling the hook must
+      // share ONE physical react module). `resolve.dedupe` is Vite's
+      // documented fix for precisely this shape of monorepo duplicate-copy
+      // problem: every resolution of these specifiers, from any importer, is
+      // forced to the single copy Vite resolves from the project root,
+      // regardless of what a nested workspace package's own node_modules
+      // contains. This is the Vite-side analogue of the Jest
+      // `moduleNameMapper` pin already in apps/mobile/jest.config.js and of
+      // Metro's own convergent resolver (see that file's verified note) —
+      // three different tools, each needing its own mechanism for the same
+      // single-instance guarantee.
+      dedupe: ['react', 'react-dom', 'react/jsx-runtime', 'react/jsx-dev-runtime'],
+    },
     plugins: [
       react(),
       // G5: installable offline PWA. `registerType: 'autoUpdate'` — no
