@@ -5,11 +5,11 @@ import { describe, expect, it } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import axe from 'axe-core';
 import type { Cell } from '@wordfall/game-core';
-import { WordBoard } from '../src/components/WordBoard';
-import styles from '../src/components/WordBoard.module.css';
+import { WordBoard } from '../src/WordBoard';
+import styles from '../src/WordBoard.module.css';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const cssPath = path.join(__dirname, '../src/components/WordBoard.module.css');
+const cssPath = path.join(__dirname, '../src/WordBoard.module.css');
 
 function letterCell(char: string, revealed: boolean): Cell {
   return { char, kind: 'letter', revealed };

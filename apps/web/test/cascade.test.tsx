@@ -6,8 +6,8 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import type { Cell } from '@wordfall/game-core';
-import { WordBoard } from '../src/components/WordBoard';
-import boardStyles from '../src/components/WordBoard.module.css';
+import { WordBoard } from '@wordfall/word-board';
+import boardStyles from '@wordfall/word-board/WordBoard.module.css';
 import keyCapStyles from '../src/components/KeyCap.module.css';
 import { ServicesProvider } from '../src/app/services';
 import { Play } from '../src/screens/Play';
@@ -90,7 +90,10 @@ describe('WordBoard reveal cascade', () => {
   });
 
   it('the reveal pop animation itself is still the reveal token (180ms) per LetterSlot.module.css', () => {
-    const cssPath = path.join(__dirname, '../src/components/LetterSlot.module.css');
+    // M3-7a: LetterSlot.module.css moved to packages/word-board/src (crosses
+    // the package boundary from this file's own apps/web/test/ location, same
+    // relative-fs-read technique this test already used pre-extraction).
+    const cssPath = path.join(__dirname, '../../../packages/word-board/src/LetterSlot.module.css');
     const css = readFileSync(cssPath, 'utf-8');
     expect(css).toContain('var(--wf-motion-reveal)');
   });
@@ -123,7 +126,8 @@ describe('WordBoard "one letter left" pulse', () => {
   });
 
   it('the pulse animation is transform-only (WordBoard.module.css)', () => {
-    const cssPath = path.join(__dirname, '../src/components/WordBoard.module.css');
+    // M3-7a: WordBoard.module.css moved to packages/word-board/src.
+    const cssPath = path.join(__dirname, '../../../packages/word-board/src/WordBoard.module.css');
     const css = readFileSync(cssPath, 'utf-8');
     const pulseKeyframes = css.slice(css.indexOf('@keyframes'));
     expect(pulseKeyframes).toContain('transform');

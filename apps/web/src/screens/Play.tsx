@@ -9,7 +9,7 @@ import { usePhysicalKeyboard } from '../lib/physical-keyboard';
 import { buildGuessAnnouncement, buildResultAnnouncement } from '../lib/announcements';
 import { whenAnimationsSettle } from '../lib/animations';
 import { createSoundManager, type SoundManager } from '../lib/sound';
-import { WordBoard } from '../components/WordBoard';
+import { WordBoard } from '@wordfall/word-board';
 import { Keyboard } from '../components/Keyboard';
 import { LivesHearts } from '../components/LivesHearts';
 import { HintLine } from '../components/HintLine';
