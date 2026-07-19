@@ -14,7 +14,7 @@
 
 - Standing calibration: lean, no over-engineering; animation quality and game feel are the priority.
 - Frozen contracts untouched: `useCategories/useGameRound/useContentSync`, `ApiContentRepository(baseUrl, fetchFn, store, seed)`, `MmkvSnapshotStore/MmkvKeyValue/IdbSnapshotStore/IdbKeyValue/KeyValueRecentWordsStore/KeyValueStatsStore`, `SettingsStore { get(): Promise<Settings>; set<K>(key, value) }` (key `settings:v1`, defaults sound `true`, haptics `true`, reduceMotionOverride `false`).
-- Announcement builders stay byte-identical between `apps/web/src/lib/announcements.ts` and `apps/mobile/src/lib/announcements.ts` — any change lands on both in the same task with the parity test updated.
+- Announcement builder FUNCTIONS and every output string stay byte-identical between `apps/web/src/lib/announcements.ts` and `apps/mobile/src/lib/announcements.ts` (doc comments legitimately differ per platform — aria-live vs AccessibilityInfo; the parity tests compare builder source + outputs, not whole files) — any change lands on both in the same task with the parity test updated.
 - Motion tokens: reveal 180ms · keypress 90ms/0.92 · stroke 500ms · overlay-delay 550ms · transitions ≤300ms; all zeroed under reduced motion (OS preference always wins OR in-app override), both platforms.
 - Web entry bundle ≤300 KB gz (size-limit gate); LHCI interactive ≤2500ms blocking; new web features must not regress either.
 - No secrets/credentials in the repo — env-var NAMES only; analytics transports are no-ops when their key env var is absent.
