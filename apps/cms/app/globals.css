@@ -659,3 +659,22 @@ select {
   display: flex;
   gap: 0.75rem;
 }
+
+/* E8: audit log screen (app/(cms)/audit). Reuses `.wf-field`/`.wf-button`/
+ * `.wf-table`/`.wf-empty` wholesale (same "one shared vocabulary" approach
+ * `categories.ts`'s own CSS section docstring calls out for that screen) —
+ * this is only the layout wrapper that lets the filter form's fields sit in
+ * a row instead of `.wf-field`'s default stacked column.
+ */
+.wf-audit-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+}
+
+.wf-audit-filters .wf-field {
+  margin-bottom: 0;
+  min-width: 10rem;
+}
