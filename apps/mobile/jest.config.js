@@ -22,11 +22,35 @@
  * that rendered the tree — `resolveDispatcher()` throws "Invalid hook call"
  * (reproduced RED in both H2 and H3a before this mapper; see their reports).
  *
- * NOTE: whether Metro's bundler resolution has the SAME two-React problem in
- * the real app is an OPEN QUESTION under verification (H3a's review showed
- * the earlier "Metro dedupes" claim was never proven and Metro's default
- * hierarchical lookup plausibly finds game-hooks' own copy too). This mapper
- * fixes Jest only; do not cite it as evidence the production bundle is safe.
+ * VERIFIED: Metro's bundler resolution does NOT have the same two-React
+ * problem — confirmed by inspecting the actual production artifact, not by
+ * re-reading config. `pnpm --filter @wordfall/mobile exec expo export
+ * --platform android --source-maps --output-dir dist-export` (reproduced
+ * again with `--clear` to rule out a stale cache; both runs produced the
+ * byte-identical bundle hash `entry-f0d5d36deb20ce119105658cae46bcd3.hbc`)
+ * emits a source map whose `sources` array contains exactly ONE physical
+ * `react` package copy across all 1797 modules:
+ *   /node_modules/.pnpm/react@19.2.3/node_modules/react/index.js
+ *   /node_modules/.pnpm/react@19.2.3/node_modules/react/jsx-runtime.js
+ *   /node_modules/.pnpm/react@19.2.3/node_modules/react/cjs/react.production.js
+ *   /node_modules/.pnpm/react@19.2.3/node_modules/react/cjs/react-jsx-runtime.production.js
+ * There is no `react@19.2.7` module anywhere in the bundle. Crucially, the
+ * bundle *does* include `@wordfall/game-hooks`'s own source
+ * (/packages/game-hooks/src/{index,use-categories,use-content-sync,use-game-round}.ts)
+ * — the exact file whose `import { useState, ... } from 'react'` was the
+ * concern — and it resolves into that same single 19.2.3 copy, not its own
+ * devDependency (react@19.2.7, physically at
+ * packages/game-hooks/node_modules/react -> .pnpm/react@19.2.7). The likely
+ * mechanism: apps/mobile/metro.config.js pins
+ * `resolver.nodeModulesPaths = [apps/mobile/node_modules, <repo root>/node_modules]`
+ * for this monorepo's `@wordfall/*` raw-TS-source packages, and in practice
+ * (verified empirically here, since metro-resolver's hierarchical walk is
+ * theoretically also active and its exact interaction with symlinked
+ * workspace packages was not independently re-derived) every `react`
+ * resolution in this build converges on apps/mobile's own copy. This mapper
+ * still fixes Jest (which has no such Metro-specific resolution and needs
+ * its own pin) and is kept as belt-and-braces protection against future
+ * version drift between apps/mobile and packages/game-hooks.
  *
  * Fixed by pinning every module resolution of `react`/`react/jsx-runtime`/
  * `react/jsx-dev-runtime` (Babel's automatic JSX runtime uses the latter
