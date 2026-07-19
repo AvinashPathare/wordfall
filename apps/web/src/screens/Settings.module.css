@@ -1,0 +1,205 @@
+.container {
+  max-width: 640px;
+  margin: 0 auto;
+  padding-bottom: 48px;
+}
+
+.headerRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 16px 16px 8px;
+}
+
+.backLink {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 8px;
+  color: var(--wf-color-ink);
+  text-decoration: none;
+  font-size: 1.75rem;
+  line-height: 1;
+}
+
+.backLink:focus-visible {
+  outline: 3px solid var(--wf-color-ink);
+  outline-offset: 2px;
+}
+
+.heading {
+  margin: 0;
+}
+
+.loading {
+  padding: 32px 16px;
+  text-align: center;
+  opacity: 0.8;
+}
+
+.sectionTitle {
+  margin: 24px 16px 4px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  opacity: 0.6;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 44px;
+  padding: 10px 16px;
+}
+
+.rowText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.rowLabel {
+  font-size: 1rem;
+}
+
+.rowDescription {
+  font-size: 0.85rem;
+  opacity: 0.7;
+  max-width: 40ch;
+}
+
+/* Accessible switch: a real <button role="switch" aria-checked>, not a
+   styled checkbox — matches this app's convention of native interactive
+   elements (buttons/links) carrying real roles rather than reinventing
+   them (see ErrorState's <button>, Categories' <Link>). */
+.switch {
+  position: relative;
+  flex-shrink: 0;
+  width: 48px;
+  height: 28px;
+  padding: 2px;
+  border: none;
+  border-radius: 999px;
+  background: var(--wf-color-panel);
+  cursor: pointer;
+  transition: background var(--wf-motion-transition-max) ease;
+}
+
+.switch[data-on='true'] {
+  background: var(--wf-color-gold);
+}
+
+.switch:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.switch:focus-visible {
+  outline: 3px solid var(--wf-color-ink);
+  outline-offset: 2px;
+}
+
+.switchThumb {
+  display: block;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--wf-color-ink);
+  transition: transform var(--wf-motion-transition-max) ease;
+}
+
+.switch[data-on='true'] .switchThumb {
+  transform: translateX(20px);
+}
+
+/* Reset stats row (plain state) — a full-width button styled like the other
+   rows above, distinguished as destructive via .actionButton below. */
+.actionRow {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 16px;
+  border: none;
+  background: transparent;
+  color: var(--wf-color-ink);
+  font-family: inherit;
+  font-size: 1rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.actionRow:focus-visible {
+  outline: 3px solid var(--wf-color-ink);
+  outline-offset: -3px;
+}
+
+.confirmRow {
+  padding: 10px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.confirmText {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.confirmActions {
+  display: flex;
+  gap: 12px;
+}
+
+.confirmActions button {
+  min-width: 96px;
+  min-height: 44px;
+  padding: 8px 20px;
+  border: none;
+  border-radius: 999px;
+  font-family: var(--wf-font-fredoka-family), system-ui, sans-serif;
+  font-weight: 600;
+  font-size: 1rem;
+  cursor: pointer;
+}
+
+.cancelButton {
+  background: var(--wf-color-panel);
+  color: var(--wf-color-ink);
+}
+
+.destructiveButton {
+  background: var(--wf-color-wrong);
+  color: var(--wf-color-night);
+}
+
+.confirmActions button:focus-visible {
+  outline: 3px solid var(--wf-color-ink);
+  outline-offset: 2px;
+}
+
+.aboutRow {
+  min-height: 44px;
+  padding: 10px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  justify-content: center;
+}
+
+.aboutLink {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 10px 16px;
+  color: var(--wf-color-ink);
+}
+
+.aboutLink:focus-visible {
+  outline: 3px solid var(--wf-color-ink);
+  outline-offset: -3px;
+}

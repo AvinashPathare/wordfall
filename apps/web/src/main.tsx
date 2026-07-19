@@ -6,6 +6,7 @@ import {
   IdbKeyValue,
   IdbSnapshotStore,
   KeyValueRecentWordsStore,
+  KeyValueSettingsStore,
   KeyValueStatsStore,
   parseSnapshot,
 } from '@wordfall/content-client';
@@ -16,6 +17,7 @@ import { ServicesProvider, type Services } from './app/services';
 import { ContentSync } from './app/sync';
 import { router } from './app/router';
 import { NoopAnalytics } from './lib/analytics';
+import { applyReduceMotionOverride } from './lib/motion';
 import './styles/global.css';
 
 // The bundled seed must validate exactly like any snapshot the real content
@@ -35,14 +37,32 @@ const contentBaseUrl = import.meta.env.VITE_CONTENT_BASE_URL ?? '';
 // it as a bound *method* is exactly the case that trips a real browser's
 // receiver brand-check.
 const repo = new ApiContentRepository(contentBaseUrl, fetch, new IdbSnapshotStore(), seed);
+// One shared IdbKeyValue database (its own doc comment: "RecentWordsStore
+// and StatsStore share one IdbKeyValue instance... but stay isolated from
+// each other via their own key prefixes") — settings joins them here under
+// its own fixed key (`settings:v1`, KeyValueSettingsStore), never colliding
+// with `recent-words:*`/`stats:*`.
 const keyValue = new IdbKeyValue();
+const settings = new KeyValueSettingsStore(keyValue);
 
 const services: Services = {
   repo,
   recent: new KeyValueRecentWordsStore(keyValue),
   stats: new KeyValueStatsStore(keyValue),
+  settings,
   analytics: new NoopAnalytics(),
 };
+
+// G6/M3-4 boot-seed (mirrors apps/mobile/app/_layout.tsx's identical step):
+// apply a persisted reduce-motion override immediately at startup, so a
+// previously-saved override takes effect without the user having to visit
+// Settings first. Fire-and-forget by design — motion defaults to the OS
+// `prefers-reduced-motion` preference (styles/global.css) until this
+// resolves, and a rejected read just leaves that OS-only default in place.
+void settings
+  .get()
+  .then((s) => applyReduceMotionOverride(s.reduceMotionOverride))
+  .catch(() => {});
 
 const rootElement = document.getElementById('root');
 if (!rootElement) {

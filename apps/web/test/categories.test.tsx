@@ -4,7 +4,13 @@ import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import type { Category, ContentRepository, ContentSnapshot, SyncResult } from '@wordfall/content-client';
-import { KeyValueRecentWordsStore, KeyValueStatsStore, MemoryKeyValue, SeedContentRepository } from '@wordfall/content-client';
+import {
+  KeyValueRecentWordsStore,
+  KeyValueSettingsStore,
+  KeyValueStatsStore,
+  MemoryKeyValue,
+  SeedContentRepository,
+} from '@wordfall/content-client';
 import { ServicesProvider, type Services } from '../src/app/services';
 import { Categories } from '../src/screens/Categories';
 import { FakeAnalytics } from './fixtures';
@@ -39,6 +45,7 @@ function buildServices(repo: ContentRepository): Services {
     repo,
     recent: new KeyValueRecentWordsStore(keyValue),
     stats: new KeyValueStatsStore(keyValue),
+    settings: new KeyValueSettingsStore(keyValue),
     analytics: new FakeAnalytics(),
   };
 }
@@ -48,6 +55,7 @@ function renderCategories(repo: ContentRepository) {
     [
       { path: '/categories', element: <Categories /> },
       { path: '/play/:categoryId', element: <div data-testid="play-screen" /> },
+      { path: '/settings', element: <div data-testid="settings-screen" /> },
     ],
     { initialEntries: ['/categories'] }
   );
@@ -168,5 +176,17 @@ describe('Categories', () => {
     await user.click(animalsTile);
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/play/animals'));
+  });
+
+  it('header: a Settings entry point (gear) navigates to /settings (G6/M3-4)', async () => {
+    const repo = new SeedContentRepository(buildSnapshot());
+    const user = userEvent.setup();
+
+    const { router } = renderCategories(repo);
+    await waitFor(() => expect(within(screen.getByTestId('categories-grid')).getAllByRole('button')).toHaveLength(2));
+
+    await user.click(screen.getByRole('link', { name: 'Settings' }));
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/settings'));
   });
 });

@@ -1,17 +1,20 @@
 import { createContext, useContext, type ReactNode } from 'react';
 import type { Analytics } from '@wordfall/analytics';
-import type { ContentRepository, RecentWordsStore, StatsStore } from '@wordfall/content-client';
+import type { ContentRepository, RecentWordsStore, SettingsStore, StatsStore } from '@wordfall/content-client';
 
 /**
  * The one seam every screen (G2+) reads its dependencies through — nothing
  * downstream of the composition root constructs a `ContentRepository`,
- * `RecentWordsStore`, `StatsStore`, or `Analytics` directly, so tests can
- * substitute lightweight in-memory fakes without touching real IndexedDB.
+ * `RecentWordsStore`, `StatsStore`, `SettingsStore`, or `Analytics` directly,
+ * so tests can substitute lightweight in-memory fakes without touching real
+ * IndexedDB.
  */
 export interface Services {
   repo: ContentRepository;
   recent: RecentWordsStore;
   stats: StatsStore;
+  /** F-SET-01..04 (G6/M3-4) — persisted sound/haptics/reduce-motion + reset-stats. */
+  settings: SettingsStore;
   analytics: Analytics;
 }
 

@@ -1,0 +1,31 @@
+.headerRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 16px;
+}
+
+.heading {
+  margin: 0;
+}
+
+/* Gear entry point to /settings (G6/M3-4) — mirrors apps/mobile/app/categories.tsx's
+   44x44 settingsButton hit target and gear glyph. */
+.settingsLink {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 8px;
+  color: var(--wf-color-ink);
+  text-decoration: none;
+  font-size: 1.5rem;
+  line-height: 1;
+}
+
+.settingsLink:focus-visible {
+  outline: 3px solid var(--wf-color-ink);
+  outline-offset: 2px;
+}

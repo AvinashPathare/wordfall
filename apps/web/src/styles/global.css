@@ -25,7 +25,14 @@ body {
 }
 
 /* Global reduced-motion kill switch (§ global constraints) — every animation
-   and transition anywhere in the app collapses to effectively-instant. */
+   and transition anywhere in the app collapses to effectively-instant.
+   Two arms, kept byte-identical on purpose (G6/M3-4 design decision #2):
+   the OS `prefers-reduced-motion` preference (media query) always wins, OR
+   the in-app override — Settings' "Reduce motion" toggle sets/removes
+   `data-reduce-motion="true"` on `<html>` via src/lib/motion.ts's
+   `applyReduceMotionOverride()`. CSS has no selector-level equivalent to a
+   media feature, so the media query and the attribute selector must be two
+   separate rules — if either arm's declarations change, change both. */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -34,6 +41,14 @@ body {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+:root[data-reduce-motion='true'] *,
+:root[data-reduce-motion='true'] *::before,
+:root[data-reduce-motion='true'] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
 }
 
 .splash {

@@ -1,6 +1,7 @@
 import type { Analytics, AnalyticsEvent } from '@wordfall/analytics';
 import {
   KeyValueRecentWordsStore,
+  KeyValueSettingsStore,
   KeyValueStatsStore,
   MemoryKeyValue,
   SeedContentRepository,
@@ -46,6 +47,7 @@ export function buildStubServices(): Services {
     repo: new SeedContentRepository(buildSnapshot()),
     recent: new KeyValueRecentWordsStore(keyValue),
     stats: new KeyValueStatsStore(keyValue),
+    settings: new KeyValueSettingsStore(keyValue),
     analytics: new FakeAnalytics(),
   };
 }
