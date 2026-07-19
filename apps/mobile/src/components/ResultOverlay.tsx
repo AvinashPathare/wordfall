@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { cancelAnimation, useAnimatedStyle, useSharedValue, withSequence, withTiming } from 'react-native-reanimated';
 import type { RoundState } from '@wordfall/game-core';
@@ -40,10 +40,12 @@ function missedLetters(state: RoundState): string[] {
  * ports its semantics, not its DOM specifics: RN `Modal` instead of a
  * `role="dialog"` `<div>`, no focus trap, no axe-core).
  *
- * **Mount gate (H4 ground truth):** renders real content — instead of
- * `null` — only once `state.status !== 'playing'` AND
- * `usePendingAnimations().count === 0`, subscribing directly to the SAME
- * `AnimationPendingProvider` H3b's `GallowsFigure` stroke draw-on and
+ * **Mount gate (H4 ground truth — EFFECT-DRIVEN, not render-time-derived;
+ * see the "one-render-early" fix below for why):** renders real content —
+ * instead of `null` — only once local `visible` state flips `true`, which
+ * an effect sets once `state.status !== 'playing'` AND
+ * `usePendingAnimations().getCount() === 0`, subscribing directly to the
+ * SAME `AnimationPendingProvider` H3b's `GallowsFigure` stroke draw-on and
  * `WordBoard`/`LetterSlot` reveal-cascade pops register into
  * (`app/play/[categoryId].tsx` wraps the whole round subtree, including
  * this component, in one shared provider instance) — so the overlay never
@@ -55,9 +57,37 @@ function missedLetters(state: RoundState): string[] {
  * a full Play render with real timed animations. Resets for free once
  * `playAgain()` lands a fresh `'playing'` round (`packages/game-hooks`'s
  * `pick()` never sends `round` through an intermediate `null` — verified by
- * reading `use-game-round.ts` — so this component's own `state.status`
- * check simply flips back to the early `null` return, no extra wiring
- * needed).
+ * reading `use-game-round.ts` — so this component's own effect sees
+ * `state.status !== 'playing'` flip to `false` and clears `visible`
+ * immediately, no extra wiring needed).
+ *
+ * **The one-render-early bug this replaced (H4 review finding — this
+ * component's OWN prior doc comment here used to (wrongly) claim it "can't
+ * happen"):** a round-ending guess flips `state.status` and mounts fresh
+ * `RevealedLetter`/`DrawOnStroke` instances in the SAME commit. Those
+ * register with `usePendingAnimations()` from their own mount `useEffect`
+ * — i.e. AFTER render, not during it. The OLD code computed
+ * `visible = state.status !== 'playing' && count === 0` directly during
+ * RENDER, reading `count` (context state) — which, on that exact commit,
+ * still held its PRE-registration value (0), since the freshly-mounted
+ * slots'/stroke's `begin()` calls hadn't run yet. Render saw a stale
+ * "nothing pending" and returned the real Modal (+`ConfettiBurst` on wins)
+ * for that one render; only the NEXT, corrective re-render (once `begin()`
+ * actually landed and bumped `count`) unmounted it again until the real
+ * animations finished. Self-healing, but a genuine one-frame mount/unmount
+ * of a Modal (and confetti) on the NORMAL path of every single round end.
+ * The fix moves the read into a `useEffect` and swaps `count` for
+ * `getCount()` (`src/lib/animation-pending.tsx`'s synchronous ref-backed
+ * counter): React runs a subtree's effects bottom-up, in render order,
+ * before a later sibling's/ancestor's effects run — `game-area` (which
+ * contains every `RevealedLetter`/`DrawOnStroke`) is declared BEFORE this
+ * component in `RoundContent`'s JSX, so by the time control reaches this
+ * component's own effect in that SAME commit, every fresh registration's
+ * `begin()` has already synchronously bumped the ref `getCount()` reads.
+ * The effect only ever WRITES `visible` after seeing the fully-settled,
+ * up-to-the-commit count — never during the render that might still be
+ * mid-registration. Covered by `test/overlay.test.tsx`'s "Driver calling
+ * begin() while the round is already over, in the same render" case.
  *
  * **Announcement ownership (H4 ground truth — "pick ONE owner, document,
  * test there's exactly one call"):** deliberately does NOT call
@@ -74,19 +104,39 @@ function missedLetters(state: RoundState): string[] {
  * **No `usePendingAnimations().begin()` anywhere in this file or
  * `ConfettiBurst` — deliberately.** This component (and everything it
  * renders: the entrance fade, the lose-variant shake, the win-variant
- * confetti) only ever READS `count` to decide its own early-return; it
- * never WRITES back into that same counter. If any animation inside an
- * already-mounted overlay also registered into the counter, mounting would
- * push `count` 0 -> 1, which would immediately fail this component's own
- * gate on the very next render (context update), unmounting — and thus
- * cancelling — the just-started animation, dropping `count` back to 0,
- * remounting, and repeating forever. Read-only is what breaks that cycle.
+ * confetti) only ever READS the counter (`count`/`getCount()`) to decide
+ * its own visibility; it never WRITES back into that same counter. If any
+ * animation inside an already-mounted overlay also registered into the
+ * counter, mounting would push the count 0 -> 1, which would immediately
+ * fail this component's own gate on the very next settle, unmounting — and
+ * thus cancelling — the just-started animation, dropping the count back to
+ * 0, remounting, and repeating forever. Read-only is what breaks that
+ * cycle.
  */
 export function ResultOverlay({ state, onPlayAgain, onCategories, categoryColor }: ResultOverlayProps): React.JSX.Element | null {
-  const { count } = usePendingAnimations();
+  const { count, getCount } = usePendingAnimations();
   const motion = useMotion();
   const won = state.status === 'won';
-  const visible = state.status !== 'playing' && count === 0;
+  const roundOver = state.status !== 'playing';
+
+  // EFFECT-DRIVEN, not render-time-derived (H4 review fix — see this
+  // component's own doc comment, "The one-render-early bug this replaced",
+  // for the full mechanism). `count` stays a dependency purely to
+  // re-trigger this effect on every registration/completion — the actual
+  // READ inside the effect body is `getCount()` (the synchronous ref), not
+  // `count` (the state that lags one commit behind on the round-ending
+  // commit itself).
+  const [visible, setVisible] = useState(false);
+
+  useEffect(() => {
+    if (!roundOver) {
+      setVisible(false);
+      return;
+    }
+    if (getCount() === 0) {
+      setVisible(true);
+    }
+  }, [roundOver, count, getCount]);
 
   const opacity = useSharedValue(0);
   const shakeX = useSharedValue(0);
@@ -139,7 +189,7 @@ export function ResultOverlay({ state, onPlayAgain, onCategories, categoryColor 
 
   return (
     <Modal transparent visible animationType="none" onRequestClose={onCategories} testID="result-overlay">
-      <View style={styles.overlay} accessibilityViewIsModal>
+      <View testID="result-overlay-shell" style={styles.overlay} accessibilityViewIsModal>
         {/* A SEPARATE sibling behind the panel, not a shared wrapper —
             `opacity` on a View also dims every descendant's rendering in RN
             (unlike web's independent backdrop `<div>` + `.panel` sibling
@@ -147,7 +197,7 @@ export function ResultOverlay({ state, onPlayAgain, onCategories, categoryColor 
             an `opacity`'d one here would otherwise wash out the panel's own
             text/buttons too. */}
         <View testID="result-overlay-backdrop" style={styles.backdrop} />
-        <Animated.View style={[styles.panel, panelAnimatedStyle]}>
+        <Animated.View testID="result-overlay-panel" style={[styles.panel, panelAnimatedStyle]}>
           <Text accessibilityRole="header" style={styles.heading}>
             {won ? 'You won!' : 'Out of lives'}
           </Text>

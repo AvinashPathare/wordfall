@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
+import { useEffect } from 'react';
 import { Text } from 'react-native';
 import { act, render, screen, fireEvent } from '@testing-library/react-native';
 import type { Cell } from '@wordfall/game-core';
@@ -412,5 +413,81 @@ describe('AnimationPendingProvider / usePendingAnimations (H4 interface — prov
 
     expect(screen.getByTestId('count').children[0]).toBe('0');
     expect(screen.getByTestId('end-is-function').children[0]).toBe('yes');
+  });
+
+  describe('getCount() (H4 fix — synchronous read, closes the one-render-early overlay/a11y race)', () => {
+    it('getCount() is readable immediately after begin()/end(), inside the same act() callback — before its own count state update has been flushed to a re-render', async () => {
+      let api: ReturnType<typeof usePendingAnimations> | undefined;
+      function Probe() {
+        api = usePendingAnimations();
+        return null;
+      }
+
+      await render(
+        <AnimationPendingProvider>
+          <Probe />
+        </AnimationPendingProvider>
+      );
+      expect(api!.getCount()).toBe(0);
+
+      let end: (() => void) | undefined;
+      await act(() => {
+        end = api!.begin();
+        // Read INSIDE the same act() callback, synchronously after begin()
+        // returns — no `count` (state) re-render has been committed yet at
+        // this point in the callback, but getCount() must already report 1:
+        // begin() mutates its backing ref BEFORE it ever calls setCount
+        // (src/lib/animation-pending.tsx's own doc comment).
+        expect(api!.getCount()).toBe(1);
+      });
+      expect(api!.getCount()).toBe(1);
+
+      await act(() => {
+        end!();
+        expect(api!.getCount()).toBe(0);
+      });
+      expect(api!.getCount()).toBe(0);
+    });
+
+    it("getCount() reflects a same-commit sibling's begin() from inside another component's own mount effect — the exact interleaving H4's ResultOverlay/RoundContent effects rely on", async () => {
+      const observedOnFirstCommit: number[] = [];
+
+      // Mirrors RevealedLetter's/DrawOnStroke's own mount-effect begin()
+      // call — a fresh registration made from a just-mounted sibling's
+      // effect, in the SAME commit as the observer below.
+      function Registrar() {
+        const { begin } = usePendingAnimations();
+        useEffect(() => {
+          begin();
+        }, []);
+        return null;
+      }
+
+      // Declared AFTER Registrar (same JSX order H4's `game-area` /
+      // `ResultOverlay` sibling pair uses) — React runs a commit's effects
+      // in render/declaration order, so this effect always fires after
+      // Registrar's own effect within the SAME commit.
+      function Observer() {
+        const { getCount } = usePendingAnimations();
+        useEffect(() => {
+          // A `count` (state)-backed read here would still see the STALE
+          // pre-registration value on this exact commit — state updates
+          // from Registrar's begin() only apply on a LATER render.
+          // getCount() must not be stale.
+          observedOnFirstCommit.push(getCount());
+          // Mount-only — this test only cares what the FIRST commit sees.
+        }, []);
+        return null;
+      }
+
+      await render(
+        <AnimationPendingProvider>
+          <Registrar />
+          <Observer />
+        </AnimationPendingProvider>
+      );
+
+      expect(observedOnFirstCommit).toEqual([1]);
+    });
   });
 });

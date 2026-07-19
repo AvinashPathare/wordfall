@@ -69,8 +69,10 @@ import { ResultOverlay } from '../../src/components/ResultOverlay';
  *    `RoundContent` below (a child of `AnimationPendingProvider`, not this
  *    top-level `Play` function itself — see `RoundContent`'s own doc
  *    comment for why that boundary matters) whenever a round exists;
- *    `ResultOverlay` owns its OWN mount gate end-to-end
- *    (`round.status !== 'playing' && usePendingAnimations().count === 0`).
+ *    `ResultOverlay` owns its OWN mount gate end-to-end, EFFECT-DRIVEN off
+ *    `round.status !== 'playing'` AND `usePendingAnimations().getCount() ===
+ *    0` (see that component's own doc comment for why a render-time read of
+ *    `count` was a real, if self-healing, one-render-early bug this fixed).
  *    "Play again" wires straight to `useGameRound`'s own `playAgain()`;
  *    "Categories" uses `router.replace` (NOT `push`) — a dead, already-
  *    finished round has no business staying reachable via the back stack,
@@ -237,14 +239,33 @@ interface RoundContentProps {
  * *instantiates* `<AnimationPendingProvider>` as an element, so a hook call
  * in `Play`'s own body would read the DEFAULT (no-provider) context value,
  * not the live one — context only flows to descendants, never back up to
- * the component that renders the provider. Reading `count` here is used
+ * the component that renders the provider. `overlayVisible` here is used
  * purely for the Android TalkBack companion (hiding the game area from the
  * accessibility tree while the overlay is open) — `ResultOverlay` itself
- * independently re-derives the identical `round.status !== 'playing' &&
- * count === 0` condition for its OWN mount gate (H4 ground truth:
- * "Subscribe via the context's count"), so this is intentional duplicate
- * *reading* of one piece of context state in two nearby components, not
- * duplicated state.
+ * independently re-derives the same fact for its OWN mount gate. Both are
+ * intentional duplicate *derivations* of one underlying source of truth
+ * (the provider's synchronous counter), not duplicated STATE feeding off
+ * each other — see below for why each needs its own effect rather than
+ * sharing one boolean.
+ *
+ * **EFFECT-DRIVEN, not render-time-derived (H4 review fix — same root
+ * cause and same fix shape as `ResultOverlay`'s own doc comment describes
+ * in full).** The old code computed `overlayVisible = round.status !==
+ * 'playing' && count === 0` directly during render. On the exact commit a
+ * round-ending guess lands, that same commit freshly mounts
+ * `RevealedLetter`/`DrawOnStroke` instances inside `game-area` below, whose
+ * `begin()` registration runs from THEIR OWN mount effect — i.e. after this
+ * component's render, not before it. Render-time `count` (context state)
+ * was still its stale pre-registration value that commit, so `game-area`
+ * got pulled out of the accessibility tree for one render even though nothing
+ * had actually finished settling yet (and — before `ResultOverlay`'s own
+ * fix — no overlay had actually replaced it there yet either). Fixed the
+ * same way: an effect reads `getCount()` (the synchronous ref-backed
+ * counter `src/lib/animation-pending.tsx` exposes) instead of the
+ * render-time `count` state — since `game-area` (and everything inside it
+ * that might register) is declared BEFORE this effect runs, every
+ * same-commit `begin()` has already bumped the ref by the time this effect
+ * calls `getCount()`.
  */
 function RoundContent({
   round,
@@ -257,8 +278,19 @@ function RoundContent({
   onCategories,
   categoryColor,
 }: RoundContentProps): React.JSX.Element {
-  const { count } = usePendingAnimations();
-  const overlayVisible = round.status !== 'playing' && count === 0;
+  const { count, getCount } = usePendingAnimations();
+  const roundOver = round.status !== 'playing';
+  const [overlayVisible, setOverlayVisible] = useState(false);
+
+  useEffect(() => {
+    if (!roundOver) {
+      setOverlayVisible(false);
+      return;
+    }
+    if (getCount() === 0) {
+      setOverlayVisible(true);
+    }
+  }, [roundOver, count, getCount]);
 
   return (
     <>

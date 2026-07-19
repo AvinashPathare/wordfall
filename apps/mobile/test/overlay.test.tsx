@@ -61,7 +61,7 @@ jest.mock('react-native-reanimated', () => {
 
 import { cancelAnimation, withSequence, withTiming } from 'react-native-reanimated';
 import { AccessibilityInfo, StyleSheet, Text, View } from 'react-native';
-import { act, render, screen, userEvent, waitFor } from '@testing-library/react-native';
+import { act, render, screen, userEvent, waitFor, within } from '@testing-library/react-native';
 import { renderRouter, testRouter } from 'expo-router/testing-library';
 import { router } from 'expo-router';
 import type { RoundState } from '@wordfall/game-core';
@@ -199,6 +199,57 @@ describe('ResultOverlay', () => {
 
       expect(screen.getByTestId('result-overlay')).toBeOnTheScreen();
     });
+
+    it('production interleaving (H4 review fix — the one-render-early bug): a Driver that begin()s from its own mount effect while the round is ALREADY over in the SAME initial render never transiently shows the overlay — absent until end() fires, and its entrance animation only ever wires up once', async () => {
+      let endFake: (() => void) | undefined;
+
+      await render(
+        <AnimationPendingProvider>
+          {/* Driver declared BEFORE ResultOverlay — same JSX order as
+              production's `game-area` (containing RevealedLetter/
+              DrawOnStroke, both of which call begin() from their own mount
+              effect) declared before `ResultOverlay` in `RoundContent`
+              (app/play/[categoryId].tsx). Driver's begin() always runs, in
+              this SAME initial commit, before ResultOverlay's own
+              gate-deriving effect — reproducing the exact interleaving a
+              round-ending guess produces in production (state.status
+              already flipped, fresh slots/stroke registering post-render). */}
+          <Driver
+            onReady={(end) => {
+              endFake = end;
+            }}
+          />
+          <ResultOverlay state={buildLostState()} onPlayAgain={jest.fn()} onCategories={jest.fn()} />
+        </AnimationPendingProvider>
+      );
+
+      expect(screen.queryByTestId('result-overlay')).toBeNull();
+      // Mutation-catching (the weak check above alone would ALSO pass
+      // against the pre-fix code — RTL's render() flushes the corrective
+      // re-render before this line ever runs, so `result-overlay` reads
+      // `null` either way by the time a test can observe it — see this
+      // task's own H4 report for why the bug is real in production despite
+      // that). The pre-fix render-time-derived `visible` read a stale
+      // count===0 on this exact FIRST render (before Driver's begin()
+      // effect had run), briefly returning the real Modal — whose own
+      // entrance-fade effect (dependent on `visible`) fired once for that
+      // transient flip, before the very next commit corrected it back to
+      // null. That spurious wiring does NOT self-heal even though the
+      // Modal itself does: it already happened, and neither of these mocks
+      // has been called yet under the fix.
+      expect(mockedWithTiming).not.toHaveBeenCalled();
+      expect(mockedWithSequence).not.toHaveBeenCalled();
+
+      await act(() => {
+        endFake!();
+      });
+
+      expect(screen.getByTestId('result-overlay')).toBeOnTheScreen();
+      // Exactly one real settle's worth of entrance wiring — a second call
+      // here would mean a spurious transient mount happened before this
+      // legitimate one (the old bug's signature).
+      expect(mockedWithSequence).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe('Modal / a11y shell', () => {
@@ -207,6 +258,42 @@ describe('ResultOverlay', () => {
 
       const modal = screen.getByTestId('result-overlay');
       expect(modal.props.transparent).toBe(true);
+      // The name claims BOTH — the previous version of this test only ever
+      // checked `transparent`, silently leaving the `accessibilityViewIsModal`
+      // half of its own name unasserted. It lives on the shell View directly
+      // inside the Modal (`testID="result-overlay-shell"`), not on the Modal
+      // element itself — RN's `Modal` has no such prop of its own.
+      const shell = screen.getByTestId('result-overlay-shell');
+      expect(shell.props.accessibilityViewIsModal).toBe(true);
+    });
+
+    it('backdrop and panel are sibling Views — panel content is never a descendant of the opacity-faded backdrop', async () => {
+      await render(<ResultOverlay state={buildLostState()} onPlayAgain={jest.fn()} onCategories={jest.fn()} />);
+
+      const backdrop = screen.getByTestId('result-overlay-backdrop');
+      const panel = screen.getByTestId('result-overlay-panel');
+
+      // Sibling proof: both share the exact same parent (the shell View) —
+      // neither is an ancestor of the other.
+      expect(backdrop.parent).toBe(panel.parent);
+      expect(backdrop.parent).toBe(screen.getByTestId('result-overlay-shell'));
+
+      // Style-inspection proof of the SAME fact, independent of the
+      // sibling check above: a View carrying RN's `opacity` visually dims
+      // every descendant it contains (unlike CSS's independently-
+      // compositable layers) — if the panel's own text/buttons were ever
+      // nested inside the 0.85-opacity backdrop View, this regression would
+      // wash them out at 85%-into-night too. The backdrop itself must
+      // therefore have NO children at all (it's a bare decorative scrim,
+      // not a wrapper).
+      expect(flattenStyle(backdrop.props.style).opacity).toBe(0.85);
+      expect(backdrop.children).toHaveLength(0);
+
+      // And the panel's own content (proven live here via the actual "Play
+      // again" button) is reachable by querying WITHIN the panel node —
+      // it would not be if the panel were nested inside the backdrop
+      // instead of being its sibling.
+      expect(within(panel).getByRole('button', { name: 'Play again' })).toBeOnTheScreen();
     });
 
     it('shows a win headline', async () => {
