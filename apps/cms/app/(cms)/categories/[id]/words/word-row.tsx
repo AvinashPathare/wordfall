@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { deleteWordAction } from '../../../../../src/server/actions/word-server-actions';
 import { WordForm } from './word-form';
 import type { WordViewRow } from './types';
@@ -22,6 +23,13 @@ interface WordRowItemProps {
  * "inline-edit": every field is editable in place at all times), plus a
  * status badge and a separate delete `<form>` (delete can't live inside
  * `WordForm`'s own `<form>` — HTML forbids nested `<form>` elements).
+ *
+ * E7 (F-CMS-06): the "Preview" link into `/categories/[id]/words/[wordId]/
+ * preview` — a plain `<Link>`, not a form action, since previewing is pure
+ * navigation to a read-only screen, nothing to submit. Placed in the same
+ * actions cell as Delete (inside the delete `<form>`'s DOM subtree, but an
+ * `<a>` never participates in form submission, so this is inert with
+ * respect to it).
  */
 export function WordRowItem({ categoryId, word }: WordRowItemProps) {
   return (
@@ -39,6 +47,9 @@ export function WordRowItem({ categoryId, word }: WordRowItemProps) {
         <input type="hidden" name="categoryId" value={categoryId} />
         <input type="hidden" name="id" value={word.id} />
         <div className="wf-word-cell-actions">
+          <Link href={`/categories/${categoryId}/words/${word.id}/preview`} className="wf-button-secondary">
+            Preview
+          </Link>
           <button type="submit" className="wf-button-secondary wf-button-danger">
             Delete
           </button>

@@ -678,3 +678,44 @@ select {
   margin-bottom: 0;
   min-width: 10rem;
 }
+
+/* E7 (F-CMS-06): in-CMS word preview (app/(cms)/categories/[id]/words/
+ * [wordId]/preview). `@wordfall/word-board`'s own CSS Modules own the board
+ * itself entirely (unaffected by anything here) — this is only the page
+ * chrome around it: a panel surface (same `--wf-color-panel` treatment
+ * `.wf-word-row`/`.wf-category-card` already use) so the board reads as a
+ * distinct "preview" area, plus the status line and the two controls below
+ * it.
+ */
+.wf-preview-page {
+  max-width: 40rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.wf-preview-hint {
+  opacity: 0.8;
+  margin: 0 0 1rem;
+}
+
+.wf-preview-board-wrap {
+  background: var(--wf-color-panel);
+  border-radius: 12px;
+  padding: 2rem 1.5rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1rem;
+}
+
+.wf-preview-status {
+  margin: 0;
+  opacity: 0.85;
+  font-size: 0.9rem;
+}
+
+.wf-preview-controls {
+  display: flex;
+  gap: 0.75rem;
+}

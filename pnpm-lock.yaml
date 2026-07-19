@@ -44,9 +44,15 @@ importers:
       '@wordfall/design-tokens':
         specifier: workspace:*
         version: link:../../packages/design-tokens
+      '@wordfall/game-core':
+        specifier: workspace:*
+        version: link:../../packages/game-core
       '@wordfall/tooling':
         specifier: workspace:*
         version: link:../../tooling
+      '@wordfall/word-board':
+        specifier: workspace:*
+        version: link:../../packages/word-board
       drizzle-orm:
         specifier: 0.45.2
         version: 0.45.2(@electric-sql/pglite@0.5.4)(postgres@3.4.9)
