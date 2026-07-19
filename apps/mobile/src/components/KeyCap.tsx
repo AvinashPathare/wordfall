@@ -1,5 +1,7 @@
 import { Pressable, StyleSheet, Text } from 'react-native';
+import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { tokens } from '@wordfall/design-tokens';
+import { useMotion } from '../lib/motion';
 
 export type KeyCapState = 'default' | 'correct' | 'wrong';
 
@@ -15,6 +17,8 @@ const STATE_LABEL: Record<KeyCapState, string> = {
   wrong: 'wrong',
 };
 
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
+
 /**
  * A single on-screen keyboard key (§4 a11y: "Letter A — not yet guessed /
  * correct / wrong" — mirrors apps/web's KeyCap exactly). Once a letter has
@@ -27,26 +31,39 @@ const STATE_LABEL: Record<KeyCapState, string> = {
  * 'line-through'` on the label `Text`) — never color-only (H global
  * constraints §4 a11y).
  *
- * Keypress visual feedback here is a plain `Pressable` `pressed`-state style
- * swap (native, non-animated) — H3a's explicit scope excludes Reanimated;
- * H3b adds the real animated press-scale (token `keypress`/`keypressScale`
- * via `src/lib/motion.ts`).
+ * Keypress visual feedback (H3b — real animated press-scale, token
+ * `keypress`/`keypressScale` via `src/lib/motion.ts`, replacing H3a's plain
+ * native `pressed`-state opacity swap): `Pressable`'s own callback-style
+ * prop (`style={({pressed}) => [...]}`) can't be mixed with Reanimated's
+ * array-based `style` merging (`Animated.createAnimatedComponent` expects a
+ * plain style array/object it can append an animated entry onto, not a
+ * function it would need to invoke itself) — so pressed-state is no longer
+ * read off `Pressable`'s render-prop at all; the scale animation IS the
+ * pressed feedback now. `scale` never registers with
+ * `usePendingAnimations()` (H3b ground truth: pulse and keypress are the
+ * two animations that NEVER register — this one repeats on every tap,
+ * registering it would spam begin/end for no "is the round settled?"
+ * value).
  */
 export function KeyCap({ letter, state, onPress }: KeyCapProps): React.JSX.Element {
   const disabled = state !== 'default';
+  const motion = useMotion();
+  const scale = useSharedValue(1);
+  const animatedStyle = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
 
   return (
-    <Pressable
+    <AnimatedPressable
       accessibilityRole="button"
       accessibilityLabel={`Letter ${letter} — ${STATE_LABEL[state]}`}
       disabled={disabled}
       onPress={() => onPress(letter)}
-      style={({ pressed }) => [
-        styles.key,
-        state === 'correct' ? styles.correct : null,
-        state === 'wrong' ? styles.wrong : null,
-        pressed && !disabled ? styles.pressed : null,
-      ]}
+      onPressIn={() => {
+        scale.value = withTiming(motion.scale, { duration: motion.keypress });
+      }}
+      onPressOut={() => {
+        scale.value = withTiming(1, { duration: motion.keypress });
+      }}
+      style={[styles.key, state === 'correct' ? styles.correct : null, state === 'wrong' ? styles.wrong : null, animatedStyle]}
     >
       <Text
         style={[
@@ -57,7 +74,7 @@ export function KeyCap({ letter, state, onPress }: KeyCapProps): React.JSX.Eleme
       >
         {letter}
       </Text>
-    </Pressable>
+    </AnimatedPressable>
   );
 }
 
@@ -77,9 +94,6 @@ const styles = StyleSheet.create({
   },
   wrong: {
     opacity: 0.5,
-  },
-  pressed: {
-    opacity: 0.85,
   },
   label: {
     fontSize: 16,

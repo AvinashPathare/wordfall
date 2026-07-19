@@ -1,10 +1,25 @@
+import { useEffect, useRef } from 'react';
 import { StyleSheet, View } from 'react-native';
+import Animated, { useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 import type { Cell } from '@wordfall/game-core';
+import { useMotion } from '../lib/motion';
 import { LetterSlot } from './LetterSlot';
 
 export interface WordBoardProps {
   words: Cell[][];
+  /**
+   * Gates the "one letter left" pulse independently of the letter count
+   * itself (§ G4 review Fix 1b, pre-applied here per the H3b brief — "bake
+   * the status gate in now"): a dead round has no business pulsing, so
+   * `Play` passes `round.status === 'playing'`. Defaults to `true` so
+   * `test/word-board.test.tsx` (H3a, outside this task's touched files)
+   * keeps passing unmodified.
+   */
+  pulseEnabled?: boolean;
 }
+
+const REVEAL_STAGGER_MS = 40;
+const AnimatedView = Animated.createAnimatedComponent(View);
 
 /**
  * Summary label (§4 a11y): `"<n> letters, <m> words[, <X> revealed]"`.
@@ -24,6 +39,22 @@ function summaryLabel(words: Cell[][]): string {
 
   const base = `${letters.length} letters, ${words.length} words`;
   return revealedLetters.length > 0 ? `${base}, ${revealedLetters.join(', ')} revealed` : base;
+}
+
+/**
+ * Distinct unrevealed letters remaining (§ G3b/H3b, "one letter left").
+ * Counts distinct *characters*, not cells — a letter occurring at several
+ * still-hidden positions counts once. Byte-for-byte the same logic as
+ * apps/web's WordBoard.
+ */
+function distinctUnrevealedLetterCount(words: Cell[][]): number {
+  const unrevealed = new Set(
+    words
+      .flat()
+      .filter((cell) => cell.kind === 'letter' && !cell.revealed)
+      .map((cell) => cell.char)
+  );
+  return unrevealed.size;
 }
 
 /**
@@ -48,18 +79,86 @@ function summaryLabel(words: Cell[][]): string {
  * testable (RNTL's queries don't model ancestor `accessible` collapsing —
  * only explicit hidden-flags), just not reachable as separate stops by a
  * real screen reader once nested under this collapsed board.
+ *
+ * Reveal cascade (§ G3b/H3b, ported from apps/web's identical ref-diff
+ * approach): a single guess can reveal several cells at once (every
+ * occurrence of the guessed letter). Each *newly* revealed cell — one that
+ * wasn't revealed as of the previous render — gets a staggered
+ * `revealDelayMs` (`orderIndex * 40ms`, board reading order) passed down to
+ * `LetterSlot`, which uses it to delay that cell's one-shot pop animation.
+ * `previousWordsRef` is only ever written by the effect below, which
+ * commits *after* this render's JSX (including the cascade computation
+ * right here) has already been produced — so during this render,
+ * `previousWordsRef.current` still holds the *previous* commit's `words`,
+ * exactly the "what was revealed before this guess landed" comparison
+ * needed.
+ *
+ * Pulse (§ G3b/H3b, "one letter left"): the whole board scales
+ * 1 -> 1.02 -> 1 on an infinite loop (transform-only, matching apps/web's
+ * `board-pulse` CSS keyframe 1:1 — 900ms, `withRepeat(..., -1, true)`
+ * auto-reverses back down without needing a separate `withSequence` leg)
+ * whenever `pulseEnabled` AND exactly one distinct letter remains
+ * unrevealed. Deliberately NEVER registers with `usePendingAnimations()`
+ * (H3b ground truth) — it's infinite by design, so it would never
+ * naturally "finish" and would permanently wedge H4's overlay gate above
+ * 0. Reduce-motion (`motion.transition === 0`) skips the loop entirely
+ * (scale pinned at 1, no oscillation) rather than running it at duration 0
+ * (which would legitimately visually jitter every frame).
  */
-export function WordBoard({ words }: WordBoardProps): React.JSX.Element {
+export function WordBoard({ words, pulseEnabled = true }: WordBoardProps): React.JSX.Element {
+  const previousWordsRef = useRef<Cell[][] | null>(null);
+  const previous = previousWordsRef.current;
+
+  let cascadeIndex = 0;
+  const revealDelays: Array<Array<number | undefined>> = words.map((group, groupIndex) =>
+    group.map((cell, cellIndex) => {
+      if (cell.kind !== 'letter' || !cell.revealed) {
+        return undefined;
+      }
+      const wasRevealed = previous?.[groupIndex]?.[cellIndex]?.revealed ?? false;
+      if (wasRevealed) {
+        return undefined;
+      }
+      const delay = cascadeIndex * REVEAL_STAGGER_MS;
+      cascadeIndex += 1;
+      return delay;
+    })
+  );
+
+  useEffect(() => {
+    previousWordsRef.current = words;
+  });
+
+  const motion = useMotion();
+  const pulse = pulseEnabled && distinctUnrevealedLetterCount(words) === 1;
+  const pulseScale = useSharedValue(1);
+
+  useEffect(() => {
+    if (pulse && motion.transition > 0) {
+      pulseScale.value = withRepeat(withTiming(1.02, { duration: 450 }), -1, true);
+    } else {
+      pulseScale.value = 1;
+    }
+  }, [pulse, motion.transition, pulseScale]);
+
+  const pulseStyle = useAnimatedStyle(() => ({ transform: [{ scale: pulseScale.value }] }));
+
   return (
-    <View testID="word-board" accessible role="group" accessibilityLabel={summaryLabel(words)} style={styles.board}>
+    <AnimatedView
+      testID="word-board"
+      accessible
+      role="group"
+      accessibilityLabel={summaryLabel(words)}
+      style={[styles.board, pulseStyle]}
+    >
       {words.map((group, groupIndex) => (
         <View key={groupIndex} testID="word-group" style={styles.group}>
           {group.map((cell, cellIndex) => (
-            <LetterSlot key={cellIndex} cell={cell} />
+            <LetterSlot key={cellIndex} cell={cell} revealDelayMs={revealDelays[groupIndex]?.[cellIndex]} />
           ))}
         </View>
       ))}
-    </View>
+    </AnimatedView>
   );
 }
 

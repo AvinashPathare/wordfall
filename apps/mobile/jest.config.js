@@ -59,10 +59,75 @@
  * and `node_modules/react` there is pnpm's own symlink to the exact react
  * version apps/mobile's package.json pins, so this stays correct across a
  * future react version bump without hand-editing a version number here.
+ *
+ * `^react-native-worklets$` (H3b, added for react-native-reanimated 4 /
+ * react-native-worklets 0.10 — the versions actually installed here, per
+ * the H3b brief's "ground truth"): importing `react-native-reanimated` at
+ * all (mocked via its own `react-native-reanimated/mock`, OR real/unmocked)
+ * transitively does `import {...} from 'react-native-worklets'`
+ * (`src/initializers.ts`). `react-native-worklets`' OWN `src/index.ts`
+ * unconditionally calls `init()` at module-evaluation time, which under
+ * Jest's default haste/module resolution (`.native.ts` preferred over
+ * `.ts` for RN projects) resolves through to
+ * `WorkletsModule/NativeWorklets.native.ts`'s `loadUnpackers()` — a real
+ * native TurboModule call jest-expo's preset does not mock (only `expo-*`
+ * native modules get its automatic mock treatment — see setup.js).
+ * Reproduced empirically as `TypeError: Cannot read properties of
+ * undefined (reading 'loadUnpackers')` the moment ANY file in this suite
+ * imports `react-native-reanimated`, mocked or not (KeyCap, WordBoard,
+ * LetterSlot and GallowsFigure all do from H3b onward, so this is
+ * unavoidable, not opt-in).
+ *
+ * Two fixes were tried and rejected before this one: (1) pointing Jest's
+ * top-level `resolver` option at `react-native-worklets/jest/resolver.js`
+ * (the fix `react-native-worklets` ships and Reanimated's own docs point
+ * to for exactly this native-module-under-Jest problem) fixes the
+ * `loadUnpackers` crash, but Jest only supports ONE `resolver` per project
+ * and this one silently replaces `@react-native/jest-preset`'s own
+ * resolver (bundled transitively via jest-expo's preset) instead of
+ * composing with it — reproduced empirically as a NEW, unrelated failure
+ * across all four `expo-router/testing-library` suites (`splash`,
+ * `settings`, `play-screen`, `composition-root`): `The method or property
+ * expo-modules-core.requireNativeViewManager is not available on ios`
+ * (expo-router's native-stack navigator transitively renders
+ * `expo-glass-effect`'s `GlassView.ios.tsx`). (2) A hand-written resolver
+ * that composes both (worklets' condition first, falling through to
+ * `@react-native/jest-preset`'s resolver for everything else, replicating
+ * the exact merge jest-expo's preset already does at the object level for
+ * `moduleNameMapper`) was ALSO tried and STILL broke the same four suites
+ * — confirmed empirically that Jest's zero-`resolver`-configured default
+ * resolution path does something for native view managers that isn't
+ * fully reachable through `options.defaultResolver` once ANY custom
+ * `resolver` is installed, for reasons not further isolated here.
+ *
+ * The fix actually used avoids `resolver` entirely: `react-native-worklets`
+ * ships its OWN ready-made Jest mock at `react-native-worklets/src/mock.ts`
+ * (a plain, non-native JS implementation — no `init()`/TurboModule touch)
+ * — `moduleNameMapper` (already proven, by the `react`/`jsx-runtime`
+ * entries above, to merge safely with jest-expo's preset rather than
+ * replacing it) redirects every `require('react-native-worklets')` to that
+ * mock directly, by bare specifier, with no dependency on platform-
+ * extension resolution order at all. Verified this fixes the
+ * `loadUnpackers` crash AND keeps all four `expo-router/testing-library`
+ * suites green AND lets REAL (unmocked) `react-native-reanimated` work
+ * correctly for `GallowsFigure`'s `react-native-svg` `animatedProps` (the
+ * `strokeDashoffset` initial value came through as the real registered
+ * value, not lost — see `test/gallows.test.tsx`'s own file comment for why
+ * `GallowsFigure`'s test needs real, not `/mock`'d, reanimated).
+ *
+ * Known fragility, accepted deliberately: `src/mock.ts` is an internal
+ * (non-`package.json`-`exports`-documented) path, not a stable public entry
+ * point like `react-native-reanimated`'s own `/mock` — a future
+ * `react-native-worklets` release could relocate or rename it and silently
+ * break this whole mapping. Mitigated by `apps/mobile/package.json` pinning
+ * `react-native-worklets` to an EXACT version (`0.10.0`, no `^`/`~` range),
+ * verified against — so this only ever breaks on a deliberate, reviewed
+ * version bump, never a routine `pnpm install`.
  */
 module.exports = {
   preset: 'jest-expo',
   moduleNameMapper: {
+    '^react-native-worklets$': '<rootDir>/node_modules/react-native-worklets/src/mock.ts',
     '^react$': '<rootDir>/node_modules/react',
     '^react/jsx-runtime$': '<rootDir>/node_modules/react/jsx-runtime',
     '^react/jsx-dev-runtime$': '<rootDir>/node_modules/react/jsx-dev-runtime',

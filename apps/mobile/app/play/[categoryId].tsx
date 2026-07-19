@@ -1,25 +1,29 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, StyleSheet, Text, View } from 'react-native';
 import { useGameRound } from '@wordfall/game-hooks';
+import { guessLetter } from '@wordfall/game-core';
 import type { Category } from '@wordfall/content-client';
 import { tokens } from '@wordfall/design-tokens';
 import { useServices } from '../../src/lib/services';
 import { markRoundCompleted } from '../../src/lib/returning';
+import { buildGuessAnnouncement, buildResultAnnouncement } from '../../src/lib/announcements';
+import { isSimplifiedTier } from '../../src/lib/deviceTier';
+import { AnimationPendingProvider } from '../../src/lib/animation-pending';
 import { WordBoard } from '../../src/components/WordBoard';
 import { Keyboard } from '../../src/components/Keyboard';
 import { LivesHearts } from '../../src/components/LivesHearts';
 import { HintLine } from '../../src/components/HintLine';
+import { GallowsFigure } from '../../src/components/GallowsFigure';
 
 /**
- * Gameplay screen (H3a: board/keyboard/lives/hint + Play wiring — mirrors
- * apps/web's G3a `Play.tsx`, minus the pieces later mobile tasks own: H3b
- * adds the gallows figure, reveal-cascade stagger and a11y guess/result
- * announcements (`AccessibilityInfo.announceForAccessibility`), H4 adds the
- * result overlay. Layout, top to bottom: a thin category-color accent
- * stripe, lives + hint, the word board, then the on-screen keyboard. All
- * game state flows through `useGameRound` (§3 frozen contract) — this
- * screen owns only view-local concerns:
+ * Gameplay screen (H3a: board/keyboard/lives/hint + Play wiring; H3b adds
+ * the gallows figure, reveal-cascade stagger, board pulse, and a11y
+ * guess/result announcements — mirrors apps/web's G3a+G3b `Play.tsx`, minus
+ * H4's result overlay). Layout, top to bottom: a thin category-color accent
+ * stripe, lives + hint, the gallows figure, the word board, then the
+ * on-screen keyboard. All game state flows through `useGameRound` (§3
+ * frozen contract) — this screen owns only view-local concerns:
  *
  *  - The category lookup, for the accent stripe color. `useGameRound`
  *    doesn't expose the category (only `categoryId` in, round state out),
@@ -43,17 +47,33 @@ import { HintLine } from '../../src/components/HintLine';
  *    (`process.env.EXPO_PUBLIC_E2E === '1'`, never in prod/store builds) —
  *    invisible (`height: 0`, `opacity: 0`) but NOT `display: 'none'`, since
  *    a Maestro e2e flow still needs to read its text content.
+ *  - Guess/result announcements (H3b, § G3b's `handleGuess` wrapper ported
+ *    1:1): `guessLetter` (§3 game-core, pure) is re-run here purely to
+ *    *read* what `useGameRound`'s own `guess()` is about to compute — same
+ *    inputs, same deterministic pure function, so it's guaranteed to agree
+ *    with the hook's real state transition without diffing before/after
+ *    hook state or waiting on a re-render. Delivered via
+ *    `AccessibilityInfo.announceForAccessibility` — RN's imperative
+ *    equivalent of web's `aria-live` region; there is no live-region
+ *    `<Text role="status">` to render here.
+ *  - The low-memory `simplified` gallows tier (`src/lib/deviceTier.ts`) —
+ *    computed once per mount (`expo-device`'s `Device.totalMemory` doesn't
+ *    change mid-session), not re-checked every render.
+ *  - `AnimationPendingProvider` (H3b — H4's result overlay gates on this):
+ *    one shared provider for the whole round-rendering subtree, so
+ *    `GallowsFigure`'s stroke draw-on and `WordBoard`/`LetterSlot`'s reveal
+ *    pops all register into the SAME counter H4 will read.
  *
- * Deliberately NOT included here (H3a's explicit scope, per the H global
- * constraints): any Reanimated API, `AccessibilityInfo.announceForAccessibility`-
- * style live announcements, and a physical-keyboard input path (mobile has
- * no equivalent to apps/web's `usePhysicalKeyboard` in this task's scope —
- * on-screen `Keyboard` presses are the only guess input for now).
+ * Deliberately NOT included here (still H4's scope): the result overlay
+ * itself, and a physical-keyboard input path (mobile has no equivalent to
+ * apps/web's `usePhysicalKeyboard` — on-screen `Keyboard` presses are the
+ * only guess input).
  */
 export default function Play(): React.JSX.Element {
   const { categoryId } = useLocalSearchParams<{ categoryId: string }>();
   const { repo, recent, stats, analytics, rand } = useServices();
   const router = useRouter();
+  const [simplified] = useState(() => isSimplifiedTier());
 
   // `exactOptionalPropertyTypes` (packages/config's shared tsconfig) treats
   // an object literal's `rand: undefined` as distinct from omitting the
@@ -113,6 +133,34 @@ export default function Play(): React.JSX.Element {
     }
   }, [round]);
 
+  // Guess/result announcement wrapper (H3b — ports apps/web's Play.tsx
+  // `handleGuess` exactly): `guessLetter` re-run here purely to *read* the
+  // outcome `guess()` (below) is about to apply for real — see this
+  // component's own doc comment for why re-running the pure function is
+  // safe. `result.outcome !== 'ignored'` mirrors the same guard web's
+  // `handleGuess` uses (a non-letter/already-handled input produces no
+  // announcement). Routes to the per-guess builder while the round is still
+  // `playing`, or the result builder once this guess ends it — never both.
+  const handleGuess = useCallback(
+    (letter: string) => {
+      const upper = letter.toUpperCase();
+      if (round && round.status === 'playing') {
+        const result = guessLetter(round, upper);
+        if (result.outcome !== 'ignored') {
+          const message =
+            result.state.status === 'playing'
+              ? buildGuessAnnouncement(result.outcome, upper, result.state)
+              : buildResultAnnouncement(result.state);
+          if (message) {
+            AccessibilityInfo.announceForAccessibility(message);
+          }
+        }
+      }
+      guess(letter);
+    },
+    [round, guess]
+  );
+
   const category = categories?.find((entry) => entry.id === categoryId);
   const isE2E = process.env.EXPO_PUBLIC_E2E === '1';
 
@@ -122,17 +170,18 @@ export default function Play(): React.JSX.Element {
         <View testID="category-accent" style={[styles.accent, { backgroundColor: category.color }]} />
       ) : null}
       {round ? (
-        <>
+        <AnimationPendingProvider>
           <LivesHearts maxWrong={round.maxWrong} livesLeft={livesLeft} />
           <HintLine hint={hint} />
-          <WordBoard words={round.words} />
-          <Keyboard guessed={round.guessed} wrongGuesses={round.wrongGuesses} onGuess={guess} />
+          <GallowsFigure wrongCount={round.wrongGuesses.length} simplified={simplified} />
+          <WordBoard words={round.words} pulseEnabled={round.status === 'playing'} />
+          <Keyboard guessed={round.guessed} wrongGuesses={round.wrongGuesses} onGuess={handleGuess} />
           {isE2E ? (
             <Text testID="e2e-answer" style={styles.e2eAnswer}>
               {round.answer}
             </Text>
           ) : null}
-        </>
+        </AnimationPendingProvider>
       ) : null}
     </View>
   );
