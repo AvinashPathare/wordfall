@@ -65,7 +65,7 @@
 
 **Interfaces:** Consumes frozen `SettingsStore`. Produces: `services.settings` and the `data-reduce-motion` root attribute — M3-6 gates sound on `services.settings.get()`.
 
-- [ ] **Step 1:** Mirror mobile's H6 screen one-for-one in web idioms (F-SET-01..04): sound toggle, haptics row shown as n/a-on-web, reduce-motion override toggle, reset-stats (confirm step) wiping stats + recent-words stores, about/licenses/privacy links. Serialize persists through one queue exactly like mobile's H6 (RMW race).
+- [ ] **Step 1:** Mirror mobile's H6 screen one-for-one in web idioms (F-SET-01..04): sound toggle, haptics row shown as n/a-on-web, reduce-motion override toggle, reset-stats (confirm step) wiping the stats store ONLY — matching mobile exactly; recent-words is untouched (corrected 2026-07-19: an earlier draft said "stats + recent-words", which contradicted F-SET-03, mobile's shipped behavior, and the frozen `KeyValueRecentWordsStore` contract), about/licenses/privacy links. Serialize persists through one queue exactly like mobile's H6 (RMW race).
 - [ ] **Step 2:** Reduce-motion override: toggling sets/removes `data-reduce-motion="true"` on `document.documentElement`; extend the existing `prefers-reduced-motion` kill block with the twin selector `:root[data-reduce-motion="true"]` so both arms share one CSS implementation. Boot-seed from persisted settings in `main.tsx` (fire-and-forget with `.catch`, like mobile).
 - [ ] **Step 3:** TDD throughout; web tests + root gate; run `pnpm --filter @wordfall/web run size` (budget must hold). Commit: `feat(web): settings screen with reduce-motion override (G6/M3-4)`
 
