@@ -1,4 +1,4 @@
-import { desc, eq } from 'drizzle-orm';
+import { desc, eq, sql } from 'drizzle-orm';
 import { auditLog, categories, changesets, publishes, words } from '../../drizzle/schema';
 import type { Db } from './db';
 import { HttpError, requireRole } from './guards';
@@ -73,6 +73,18 @@ export interface PublishDeps {
  */
 const PUBLISH_CONFIG = { maxWrong: 6, minSupportedSchema: '1.0', killSwitch: false };
 
+/**
+ * M3-2: single publish pipeline — one global lock key. `publishChangeset`
+ * takes `pg_advisory_xact_lock(PUBLISH_LOCK_KEY)` as the FIRST statement of
+ * its transaction so two editors publishing concurrently can't interleave
+ * their snapshot writes (e.g. both reading the same `nextContentVersion`
+ * before either commits). `pg_advisory_xact_lock` releases automatically on
+ * commit or rollback, so there's nothing to unlock and no timeout to tune —
+ * one fixed key for the one publish pipeline this process has, not a
+ * configurable resource.
+ */
+const PUBLISH_LOCK_KEY = 42;
+
 /** `"v<contentVersion>-<sha256[0..8] of body>"` per §3.5 — the one place this format is built. */
 export function etagFor(contentVersion: number, sha256: string): string {
   return `"v${contentVersion}-${sha256.slice(0, 8)}"`;
@@ -114,6 +126,10 @@ export async function publishChangeset(
   const actor = requireRole(session, 'publisher');
 
   const result = await db.transaction(async (tx) => {
+    // M3-2: must stay the first statement in this transaction — see
+    // PUBLISH_LOCK_KEY's docstring for why.
+    await tx.execute(sql`select pg_advisory_xact_lock(${PUBLISH_LOCK_KEY})`);
+
     if (deps.applyPatches) {
       await deps.applyPatches(tx, changesetId);
     }

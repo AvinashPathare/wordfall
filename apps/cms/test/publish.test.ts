@@ -1,10 +1,14 @@
 import { createHash } from 'node:crypto';
+import { PGlite } from '@electric-sql/pglite';
+import type { Transaction } from '@electric-sql/pglite';
 import { eq } from 'drizzle-orm';
+import { migrate } from 'drizzle-orm/pglite/migrator';
 import { describe, expect, it } from 'vitest';
 import { applyChangesetPatches } from '../src/server/apply-patches';
 import { openDraftFor, upsertPatches } from '../src/server/changesets';
 import type { PatchEntry } from '../src/server/changesets';
 import { auditLog, categories, changesets, publishes, words } from '../drizzle/schema';
+import { createDb } from '../src/server/db';
 import type { Db } from '../src/server/db';
 import { MaterializeError } from '../src/server/materialize';
 import { publishChangeset, rollbackTo } from '../src/server/publish';
@@ -58,6 +62,52 @@ function makePurge(): { purge: (path: string) => Promise<void>; purged: string[]
     },
     purged,
   };
+}
+
+/**
+ * A fresh migrated PGlite-backed `Db` that also records, in order, every SQL
+ * statement executed INSIDE any `db.transaction(...)` call made against it
+ * (statements outside a transaction are not recorded — nothing here needs
+ * them). Used only by the M3-2 advisory-lock test below.
+ *
+ * Why this indirection instead of spying on `db`/`tx` directly: drizzle's
+ * PGlite session hands `PglitePreparedQuery` a *different* client-like
+ * object per transaction — the one PGlite's own `client.transaction()`
+ * constructs internally — not the top-level `client` passed to `createDb`.
+ * Monkeypatching the top-level `client.query`/`client.exec` therefore never
+ * sees statements issued from inside a `db.transaction()` callback (proven
+ * with a throwaway probe while writing this test). Wrapping
+ * `client.transaction` itself, and patching `.query`/`.exec` on the
+ * transaction-scoped object it hands back before drizzle ever touches it,
+ * is the one point that observes every statement drizzle actually sends.
+ */
+async function createSpyDb(): Promise<{ db: Db; calls: string[] }> {
+  const client = new PGlite();
+  const calls: string[] = [];
+  const originalTransaction = client.transaction.bind(client);
+  client.transaction = (async <T>(callback: (tx: Transaction) => Promise<T>) => {
+    return originalTransaction(async (tx: Transaction) => {
+      const originalQuery = tx.query.bind(tx);
+      tx.query = (async (query: string, params?: unknown[], options?: unknown) => {
+        calls.push(query);
+        return originalQuery(query, params as never, options as never);
+      }) as Transaction['query'];
+      const originalExec = tx.exec.bind(tx);
+      tx.exec = (async (query: string, options?: unknown) => {
+        calls.push(query);
+        return originalExec(query, options as never);
+      }) as Transaction['exec'];
+      return callback(tx);
+    });
+  }) as typeof client.transaction;
+
+  const db = createDb(client);
+  await migrate(db, { migrationsFolder: new URL('../drizzle/migrations', import.meta.url).pathname });
+  // The migrator itself runs each migration inside a transaction, which the
+  // spy above dutifully records — clear that noise so `calls` reflects only
+  // what the test under study (publishChangeset) actually executes.
+  calls.length = 0;
+  return { db, calls };
 }
 
 describe('publishChangeset', () => {
@@ -565,5 +615,80 @@ describe('PublishDeps.applyPatches (E6 integration)', () => {
     expect(purged).toEqual([]);
     const [changeset] = await db.select().from(changesets).where(eq(changesets.id, changesetId));
     expect(changeset?.status).toBe('draft');
+  });
+});
+
+describe('publishChangeset — advisory lock (M3-2)', () => {
+  // PGlite is a single-process, single-connection embedded Postgres: every
+  // `db.transaction()` call against one PGlite instance is queued and run to
+  // completion serially by the client itself, with no way to open two
+  // genuinely concurrent sessions. A throwaway probe proved this directly:
+  // firing two overlapping `db.transaction()` calls (no lock involved at
+  // all) against one PGlite client, the second transaction's first
+  // statement never started until the first transaction's LAST statement
+  // had finished — recorded event order was exactly
+  // ['A:start','A:after-sleep','B:start','B:after-select'], i.e. fully
+  // serial, proving nothing about locking since nothing here is concurrent
+  // to begin with. So a behavioral "does the second publish block on the
+  // first" test is unobservable on this test DB, and the task brief's
+  // fallback applies: assert the lock statement's position in the
+  // transaction's statement order instead.
+  it('SELECT pg_advisory_xact_lock(42) is the first statement executed inside the publish transaction', async () => {
+    const { db, calls } = await createSpyDb();
+    await seedContent(db);
+    const changesetId = await seedChangeset(db);
+    const { purge } = makePurge();
+
+    await publishChangeset(db, makeSession(), changesetId, {
+      purge,
+      now: () => new Date('2026-07-18T10:00:00.000Z'),
+    });
+
+    expect(calls.length).toBeGreaterThan(0);
+    expect(calls[0]?.toLowerCase()).toContain('pg_advisory_xact_lock');
+  });
+
+  it('the lock statement executes without error on a real PGlite connection (proves the call is valid SQL, not just well-ordered)', async () => {
+    const db = await createTestDb();
+    await expect(
+      db.transaction(async (tx) => {
+        await tx.execute('select pg_advisory_xact_lock(42)');
+      }),
+    ).resolves.not.toThrow();
+  });
+
+  it('a publish that fails after taking the lock still leaves the lock statement as the first call — the lock is inside the same transaction as the rest of the work, not a separate pre-step', async () => {
+    // Regression against a wrong implementation that took the lock via a
+    // side connection / outside `db.transaction`, which would make it
+    // invisible to a rollback and could leave it held past the failed
+    // publish. Reuses the schema-invalid-table-state failure case from the
+    // suite above to force the transaction to abort AFTER the lock
+    // statement has already run.
+    const { db, calls } = await createSpyDb();
+    await db.insert(categories).values({
+      id: 'animals',
+      name: 'Animals',
+      slug: 'animals',
+      emoji: '🐶',
+      color: '#20132B',
+      sortOrder: 0,
+      enabled: true,
+      locale: 'en',
+    });
+    await db.insert(words).values({
+      id: 'dog',
+      categoryId: 'animals',
+      text: 'DOG ', // trailing whitespace fails the schema refinement
+      hint: 'A loyal pet',
+      difficulty: 'easy',
+      enabled: true,
+    });
+    const changesetId = await seedChangeset(db);
+    const { purge } = makePurge();
+
+    await expect(publishChangeset(db, makeSession(), changesetId, { purge })).rejects.toThrow(MaterializeError);
+
+    expect(calls[0]?.toLowerCase()).toContain('pg_advisory_xact_lock');
+    expect(await db.select().from(publishes)).toHaveLength(0);
   });
 });
