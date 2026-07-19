@@ -12,6 +12,17 @@ const PRIVACY_URL = 'https://wordfall.app/privacy';
 
 type ToggleKey = 'sound' | 'haptics' | 'reduceMotionOverride';
 
+// Mirrors `KeyValueSettingsStore`'s own `DEFAULTS` (packages/content-client/
+// src/settings-store.ts, frozen — not importable, that module keeps it
+// private) — the M3 global constraints pin these exact values (`settings:v1`
+// key, sound `true`, haptics `true`, reduceMotionOverride `false`). Used
+// ONLY as the mount-time fallback when `settings.get()` itself rejects (a
+// corrupted/unavailable store, distinct from `KeyValueSettingsStore.get()`'s
+// OWN internal fallback for unparseable JSON, which already resolves rather
+// than rejecting) — so a broken read still lets the screen render usable
+// switches instead of hanging on "Loading settings…" forever.
+const FALLBACK_SETTINGS: Settings = { sound: true, haptics: true, reduceMotionOverride: false };
+
 /**
  * Real settings screen (H6), replacing H1's placeholder. Sound/haptics/
  * reduce-motion toggles persist through `SettingsStore` (H0, frozen); Reset
@@ -42,11 +53,21 @@ export default function SettingsScreen(): React.JSX.Element {
   useEffect(() => {
     let cancelled = false;
 
-    void settings.get().then((loaded) => {
-      if (!cancelled) {
-        setValues(loaded);
-      }
-    });
+    void settings
+      .get()
+      .then((loaded) => {
+        if (!cancelled) {
+          setValues(loaded);
+        }
+      })
+      .catch(() => {
+        // A rejected read (e.g. a broken/unavailable store) still exits
+        // "Loading settings…" — fall back to the same defaults a fresh
+        // install would see, rather than leaving the screen stuck forever.
+        if (!cancelled) {
+          setValues(FALLBACK_SETTINGS);
+        }
+      });
 
     return () => {
       cancelled = true;
@@ -66,7 +87,19 @@ export default function SettingsScreen(): React.JSX.Element {
 
   const handleToggle = useCallback(
     (key: ToggleKey) => (next: boolean) => {
-      setValues((current) => (current ? { ...current, [key]: next } : current));
+      // Functional update captures whatever the switch's value actually was
+      // right before this toggle (never a possibly-stale `values` read off
+      // this callback's own closure — same reasoning as the optimistic
+      // update itself already used) so a failed persist can roll back to
+      // exactly that, not just blindly to `!next`.
+      let previousValue: boolean | undefined;
+      setValues((current) => {
+        if (!current) {
+          return current;
+        }
+        previousValue = current[key];
+        return { ...current, [key]: next };
+      });
       setPending((current) => new Set(current).add(key));
 
       void persist(key, next)
@@ -74,6 +107,12 @@ export default function SettingsScreen(): React.JSX.Element {
           if (key === 'reduceMotionOverride') {
             setReduceMotionOverride(next);
           }
+        })
+        .catch(() => {
+          // The write never actually landed — roll back the optimistic
+          // toggle so the switch stops claiming a value that was never
+          // persisted.
+          setValues((current) => (current && previousValue !== undefined ? { ...current, [key]: previousValue } : current));
         })
         .finally(() => {
           setPending((current) => {

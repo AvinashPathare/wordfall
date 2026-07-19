@@ -20,11 +20,18 @@ export default function Splash(): React.JSX.Element {
   useEffect(() => {
     let cancelled = false;
 
-    void hasCompletedRound().then((returning) => {
-      if (!cancelled && returning) {
-        router.push('/categories');
-      }
-    });
+    void hasCompletedRound()
+      .then((returning) => {
+        if (!cancelled && returning) {
+          router.push('/categories');
+        }
+      })
+      // A rejected read (e.g. a broken/unavailable store) is treated as "not
+      // returning" — first-time-player Splash (brand + Play button) is
+      // always a safe fallback; the alternative (leaving this permanently
+      // unresolved) risks nothing, since `returning` staying false is
+      // already this effect's own no-op path.
+      .catch(() => undefined);
 
     return () => {
       cancelled = true;

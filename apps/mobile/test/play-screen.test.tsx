@@ -86,6 +86,7 @@ describe('Play screen', () => {
     // restores real timers itself — see test/splash.test.tsx's file comment
     // for the upstream issue (expo/expo#46864) this works around.
     jest.useRealTimers();
+    jest.restoreAllMocks();
   });
 
   it('renders the board, keyboard, hearts, and hint line for a started round', async () => {
@@ -121,6 +122,20 @@ describe('Play screen', () => {
 
   it('redirects to /categories for an unknown :categoryId', async () => {
     await renderPlay('does-not-exist');
+
+    expect(await screen.findByTestId('categories-screen')).toBeOnTheScreen();
+  });
+
+  // M3-1 fix-pack: `.catch` fallbacks-to-defaults sweep (final review of
+  // Workstream H) — a rejected `repo.getCategories()` falls back to `[]`,
+  // which routes into the SAME existing "no matching category" redirect
+  // above (an empty list can never `.some()`-match any `categoryId`), rather
+  // than a new error UI.
+  it('a rejected repo.getCategories() falls back to [] and routes into the existing unknown-category redirect', async () => {
+    const services = buildStubServices();
+    jest.spyOn(services.repo, 'getCategories').mockRejectedValue(new Error('network unavailable'));
+
+    await renderPlay(VALID_CATEGORY_ID, services);
 
     expect(await screen.findByTestId('categories-screen')).toBeOnTheScreen();
   });

@@ -5,7 +5,7 @@ import { fireEvent, renderHook, userEvent } from '@testing-library/react-native'
 import { useRouter } from 'expo-router';
 import type { Settings, SettingsStore } from '@wordfall/content-client';
 import { ServicesProvider, type Services } from '../src/lib/services';
-import { setReduceMotionOverride, useMotion } from '../src/lib/motion';
+import { setReduceMotionOverride, syncOsReduceMotionForTests, useMotion } from '../src/lib/motion';
 import Settings_ from '../app/settings';
 import { buildStubServices } from './fixtures';
 
@@ -154,19 +154,34 @@ describe('Settings screen', () => {
    * brief asks for lives here instead) — proving the settings screen's
    * effect on `useMotion()`, not just that `setReduceMotionOverride` was
    * called.
+   *
+   * **I-1 fix (final review of Workstream H):** `motion.ts`'s OS arm is now
+   * resolved once into a module-level cache at real module load, not
+   * per-`useMotion()`-instance — a plain `jest.spyOn(AccessibilityInfo,
+   * 'isReduceMotionEnabled')` inside an `it()` body (this describe block's
+   * original shape) runs too late to influence that already-completed
+   * population. Every test below that drives the OS arm now calls
+   * `syncOsReduceMotionForTests()` (test/motion.test.ts's own file comment
+   * has the full rationale) right after mocking, to deterministically
+   * re-sync the shared cache before rendering.
    */
   describe('reduceMotionOverride propagates to useMotion() (OS always wins)', () => {
-    afterEach(() => {
+    afterEach(async () => {
       jest.restoreAllMocks();
+      // Restored to the preset's own default (`() => Promise.resolve(false)`)
+      // by `restoreAllMocks()` above — re-running the sync step now resets
+      // the shared module-level OS cache back to `false` for the next test.
+      await syncOsReduceMotionForTests();
     });
 
     it('override=true zeroes durations even when the OS reduce-motion setting is off', async () => {
       jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(false);
+      await syncOsReduceMotionForTests();
 
       setReduceMotionOverride(true);
       const { result } = await renderHook(() => useMotion());
 
-      await waitFor(() => expect(result.current.reveal).toBe(0));
+      expect(result.current.reveal).toBe(0);
       expect(result.current.keypress).toBe(0);
       expect(result.current.stroke).toBe(0);
       expect(result.current.overlayDelay).toBe(0);
@@ -175,28 +190,31 @@ describe('Settings screen', () => {
 
     it('OS reduce-motion still wins (stays zeroed) even when override=false', async () => {
       jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
+      await syncOsReduceMotionForTests();
 
       setReduceMotionOverride(false);
       const { result } = await renderHook(() => useMotion());
 
-      await waitFor(() => expect(result.current.reveal).toBe(0));
+      expect(result.current.reveal).toBe(0);
     });
 
     it('override=false and OS off: full motion (override never re-enables what the OS allows, but also never reduces it)', async () => {
       jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(false);
+      await syncOsReduceMotionForTests();
 
       setReduceMotionOverride(false);
       const { result } = await renderHook(() => useMotion());
 
-      await waitFor(() => expect(result.current.reveal).toBeGreaterThan(0));
+      expect(result.current.reveal).toBeGreaterThan(0);
     });
 
     it("toggling the settings screen's Reduce motion switch flips a separately-mounted useMotion() instance live", async () => {
       const services = buildStubServices();
       jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(false);
+      await syncOsReduceMotionForTests();
 
       const { result } = await renderHook(() => useMotion());
-      await waitFor(() => expect(result.current.reveal).toBeGreaterThan(0));
+      expect(result.current.reveal).toBeGreaterThan(0);
 
       await renderSettings(services);
       const reduceMotionSwitch = await screen.findByRole('switch', { name: 'Reduce motion' });
@@ -337,6 +355,49 @@ describe('Settings screen', () => {
       await user.press(backButton);
 
       await waitFor(() => expect(screen.getByText('Other screen')).toBeOnTheScreen());
+    });
+  });
+
+  /**
+   * M3-1 fix-pack: `.catch` fallbacks-to-defaults sweep (final review of
+   * Workstream H). `app/settings.tsx`'s mount-time `settings.get()` and its
+   * `persist()` chain were the two identified sites in this screen.
+   */
+  describe('.catch fallback sweep (M3-1 review fix)', () => {
+    it('a rejected settings.get() falls back to defaults and exits the loading state', async () => {
+      const failingStore: SettingsStore = {
+        get: jest.fn(() => Promise.reject(new Error('storage unavailable'))),
+        set: jest.fn(() => Promise.resolve()),
+      };
+      const services = { ...buildStubServices(), settings: failingStore };
+
+      await renderSettings(services);
+
+      await waitFor(() => expect(screen.getByRole('switch', { name: 'Sound' })).toBeOnTheScreen());
+      expect(screen.queryByText(/loading/i)).not.toBeOnTheScreen();
+      expect(screen.getByRole('switch', { name: 'Sound' }).props.value).toBe(true);
+      expect(screen.getByRole('switch', { name: 'Haptics' }).props.value).toBe(true);
+      expect(screen.getByRole('switch', { name: 'Reduce motion' }).props.value).toBe(false);
+    });
+
+    it('a rejected persist rolls back the optimistic toggle to its pre-toggle value', async () => {
+      const flakyStore: SettingsStore = {
+        get: jest.fn(() => Promise.resolve<Settings>({ sound: true, haptics: true, reduceMotionOverride: false })),
+        set: jest.fn(() => Promise.reject(new Error('write failed'))),
+      };
+      const services = { ...buildStubServices(), settings: flakyStore };
+
+      await renderSettings(services);
+      const soundSwitch = await screen.findByRole('switch', { name: 'Sound' });
+      expect(soundSwitch.props.value).toBe(true);
+
+      await fireEvent(soundSwitch, 'change', { nativeEvent: { value: false } });
+
+      // The optimistic flip to `false` rolls back once the rejected write
+      // resolves — and the switch re-enables (its own `pending` mark clears
+      // in `finally()` regardless of success/failure).
+      await waitFor(() => expect(screen.getByRole('switch', { name: 'Sound' }).props.value).toBe(true));
+      expect(screen.getByRole('switch', { name: 'Sound' })).toBeEnabled();
     });
   });
 

@@ -102,6 +102,21 @@ describe('Splash', () => {
     expect(flatStyle.minWidth).toBeGreaterThanOrEqual(44);
   });
 
+  // M3-1 fix-pack: `.catch` fallbacks-to-defaults sweep (final review of
+  // Workstream H) — a rejected `hasCompletedRound()` is treated as "not
+  // returning", the same first-time-player rendering `mockResolvedValue(false)`
+  // already exercises above, rather than leaving the app permanently unable
+  // to resolve this check.
+  it('a rejected hasCompletedRound() is treated as false — first-time-player Splash renders, no navigation', async () => {
+    mockedHasCompletedRound.mockRejectedValue(new Error('storage unavailable'));
+
+    await renderSplash();
+
+    expect(await screen.findByRole('header', { name: /wordfall/i })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: /play/i })).toBeOnTheScreen();
+    expect(screen.queryByTestId('categories-screen')).toBeNull();
+  });
+
   // Runs last deliberately: `testRouter.back()`'s real history navigation
   // leaves a stray scheduled `Immediate` behind (see the `afterEach` above)
   // that can otherwise corrupt whichever `renderRouter()` call comes next

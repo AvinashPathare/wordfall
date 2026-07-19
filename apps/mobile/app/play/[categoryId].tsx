@@ -80,12 +80,17 @@ import { ResultOverlay } from '../../src/components/ResultOverlay';
  *    "Categories" uses `router.replace` (NOT `push`) — a dead, already-
  *    finished round has no business staying reachable via the back stack,
  *    same rationale as the unknown-`:categoryId` redirect above.
- *  - Announcement ownership (H4 ground truth): THIS screen's `handleGuess`
- *    wrapper (below) is the ONLY place that calls
- *    `AccessibilityInfo.announceForAccessibility` for a round's entire
- *    lifetime, per-guess AND result alike — `ResultOverlay` deliberately
- *    never announces on its own mount (see that component's own doc
- *    comment), so there is exactly one announcement per round end, not two.
+ *  - Announcement ownership (H4 ground truth, corrected M3-1 — stale since
+ *    H7): THIS screen's `handleGuess` wrapper (below) is no longer the ONLY
+ *    caller of `AccessibilityInfo.announceForAccessibility` — `RevealLetterButton`
+ *    (H7, `src/components/RevealLetterButton.tsx`) owns the narrow hint-reveal
+ *    sliver of that same channel (and the result announcement when a hint
+ *    itself ends the round; see that component's own doc comment for why).
+ *    `handleGuess` still owns every announcement a GUESS produces, per-guess
+ *    AND result alike; `ResultOverlay` deliberately never announces on its
+ *    own mount (see that component's own doc comment) — so between the two
+ *    callers, there is still exactly one announcement per round end, never
+ *    two, regardless of whether a guess or a hint caused it.
  *  - Android TalkBack companion (H4 — RN has no focus-trap primitive;
  *    `ResultOverlay`'s own `accessibilityViewIsModal` handles iOS
  *    containment): while the overlay is showing, the still-mounted game
@@ -148,11 +153,26 @@ export default function Play(): React.JSX.Element {
 
   useEffect(() => {
     let cancelled = false;
-    void repo.getCategories().then((result) => {
-      if (!cancelled) {
-        setCategories(result);
-      }
-    });
+    void repo
+      .getCategories()
+      .then((result) => {
+        if (!cancelled) {
+          setCategories(result);
+        }
+      })
+      .catch(() => {
+        // A rejected category lookup only affects the accent-stripe color
+        // and the unknown-`:categoryId` check below (the round itself keeps
+        // playing — that comes from `useGameRound`'s own, separate calls) —
+        // routed into that SAME existing "no matching category" redirect
+        // rather than a new error UI: an empty list can never `.some()`-match
+        // any `categoryId`, so the effect below sends the player back to
+        // `/categories`, which has its own real error state if the repo is
+        // genuinely unreachable there too.
+        if (!cancelled) {
+          setCategories([]);
+        }
+      });
     return () => {
       cancelled = true;
     };

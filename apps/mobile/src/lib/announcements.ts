@@ -24,7 +24,7 @@ export function buildGuessAnnouncement(outcome: GuessOutcome, letter: string, st
     }
     case 'wrong': {
       const livesLeft = state.maxWrong - state.wrongGuesses.length;
-      return `Wrong — ${livesLeft} lives left`;
+      return `Wrong — ${livesLeft} ${livesLeft === 1 ? 'life' : 'lives'} left`;
     }
     case 'duplicate':
       return `Already guessed ${letter}`;

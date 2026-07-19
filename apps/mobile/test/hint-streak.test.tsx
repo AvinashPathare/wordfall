@@ -246,6 +246,22 @@ describe('StreakBadge — isolated (fake/real stats store, no Play/router)', () 
     await waitFor(() => expect(screen.getByText('Streak: 3 · Best: 7')).toBeOnTheScreen());
   });
 
+  // M3-1 fix-pack: `.catch` fallbacks-to-defaults sweep (final review of
+  // Workstream H) — a rejected `stats.get()` leaves `record` at its
+  // already-`null` reset, so the badge simply stays hidden rather than
+  // throwing into the win overlay it mounts inside.
+  it('a rejected stats.get() renders nothing — hides the badge rather than throwing', async () => {
+    const stats: StatsStore = {
+      get: () => Promise.reject(new Error('storage unavailable')),
+      record: jest.fn(async () => undefined),
+      resetAll: jest.fn(async () => undefined),
+    };
+
+    await render(<StreakBadge stats={stats} categoryId="cat-x" />);
+
+    await waitFor(() => expect(screen.queryByText(/Streak:/)).toBeNull());
+  });
+
   it('renders the exact "Streak: 3 · Best: 7" text with a matching accessible label, over a real seeded KeyValueStatsStore', async () => {
     const stats = new KeyValueStatsStore(new MemoryKeyValue());
     // 7 wins (streak 7, best 7) -> 1 loss (streak 0, best 7) -> 3 wins (streak 3, best still 7).

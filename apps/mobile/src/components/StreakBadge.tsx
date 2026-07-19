@@ -36,11 +36,18 @@ export function StreakBadge({ stats, categoryId }: StreakBadgeProps): React.JSX.
   useEffect(() => {
     let cancelled = false;
     setRecord(null);
-    void stats.get(categoryId).then((result) => {
-      if (!cancelled) {
-        setRecord(result);
-      }
-    });
+    void stats
+      .get(categoryId)
+      .then((result) => {
+        if (!cancelled) {
+          setRecord(result);
+        }
+      })
+      // A rejected read leaves `record` at its already-`null` reset above —
+      // this component already renders nothing while `record` is `null`
+      // (see the check below), so a failed read simply hides the badge
+      // rather than throwing into the win overlay it mounts inside.
+      .catch(() => undefined);
     return () => {
       cancelled = true;
     };

@@ -91,6 +91,12 @@ describe('buildGuessAnnouncement', () => {
     expect(buildGuessAnnouncement('wrong', 'X', state)).toBe('Wrong — 3 lives left');
   });
 
+  it('wrong, singular: "Wrong — 1 life left" (maxWrong 6, 5 wrong guesses so far)', () => {
+    const state = roundState({ wrongGuesses: ['Q', 'Z', 'X', 'B', 'C'] });
+
+    expect(buildGuessAnnouncement('wrong', 'C', state)).toBe('Wrong — 1 life left');
+  });
+
   it('duplicate: "Already guessed A"', () => {
     const state = roundState({ guessed: ['A'] });
 

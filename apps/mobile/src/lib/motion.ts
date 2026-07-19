@@ -34,6 +34,26 @@ import { tokens } from '@wordfall/design-tokens';
  * are editing sibling parts of this app concurrently in their own
  * worktrees — the brief calls this out explicitly ("note that _layout
  * wiring happens post-merge").
+ *
+ * **I-1 fix (final review of Workstream H):** the OS arm used to be resolved
+ * PER `useMotion()` INSTANCE, inside a mount-only effect that always seeded
+ * `useState(false)` regardless of what any earlier instance had already
+ * learned — so a freshly-mounted mount-time one-shot animation
+ * (`RevealedLetter`, `src/components/LetterSlot.tsx`; `Particle`,
+ * `src/components/ConfettiBurst.tsx`) that reads `motion` in ITS OWN
+ * mount-only effect, on the SAME commit it mounts, always saw full motion at
+ * least once even with OS reduce-motion on — that effect never re-runs, so a
+ * correction one tick later was already too late. Fixed the exact same way
+ * `currentOverride` above already works: a module-level cache
+ * (`osReduceMotion`), resolved ONCE via `AccessibilityInfo.isReduceMotionEnabled()`
+ * at module load (the earliest point this value can possibly be known), kept
+ * live afterward via `AccessibilityInfo.addEventListener('reduceMotionChanged', ...)`
+ * (a user flipping the OS setting while the app is running still propagates,
+ * with no remount needed), and read SYNCHRONOUSLY by every `useMotion()`
+ * instance's initial `useState` — both arms (OS and override) now seed
+ * synchronously from their respective module-level caches, so a mount-only
+ * effect reading `motion` on its very first commit already sees the correct
+ * answer.
  */
 export interface Motion {
   /** Letter reveal fade/scale-in duration, ms. */
@@ -113,35 +133,67 @@ function subscribeReduceMotionOverride(listener: OverrideListener): () => void {
   };
 }
 
+/** Module-level (app-wide, not per-hook-instance) cache of the OS reduce-motion answer — see the I-1 fix note above `Motion`. */
+let osReduceMotion = false;
+const osReduceMotionListeners = new Set<OverrideListener>();
+
+function setOsReduceMotion(value: boolean): void {
+  if (osReduceMotion === value) {
+    return;
+  }
+  osReduceMotion = value;
+  osReduceMotionListeners.forEach((listener) => listener(value));
+}
+
+function subscribeOsReduceMotion(listener: OverrideListener): () => void {
+  osReduceMotionListeners.add(listener);
+  return () => {
+    osReduceMotionListeners.delete(listener);
+  };
+}
+
 /**
- * Resolves to `FULL_MOTION` synchronously on first render (the common case
- * — most devices don't have reduce-motion on, and `AccessibilityInfo`'s own
- * check is asynchronous), then flips to `ZERO_MOTION` if
- * `AccessibilityInfo.isReduceMotionEnabled()` resolves `true`, OR if the
- * live `reduceMotionOverride` (see `setReduceMotionOverride` above) is
- * `true`. The two sources are combined with OR, never AND/XOR: that's what
- * makes the OS win unconditionally (OS `true` -> zero, override value
- * irrelevant) while the override can only ever add reduction on top,
- * never re-enable motion the OS already turned off.
+ * Queries `AccessibilityInfo.isReduceMotionEnabled()` and updates the
+ * module-level OS cache with the answer — the exact step real module load
+ * (below) runs exactly once, at the earliest point this value can possibly
+ * be known. Swallows a rejected native call the same defensive way
+ * `app/_layout.tsx` treats a failed settings read: falls back to (and stays
+ * at) the `false` default rather than leaving the call itself
+ * throwing/rejecting into the void.
+ *
+ * Exported (not merely internal) so `test/motion.test.ts` can deterministically
+ * re-run this SAME step against a freshly-mocked
+ * `AccessibilityInfo.isReduceMotionEnabled()` — mainly for tests, the same
+ * carve-out `getReduceMotionOverride()` above already documents, since this
+ * value is otherwise only ever set once, automatically, before any test gets
+ * a chance to influence it.
+ */
+export function syncOsReduceMotionForTests(): Promise<void> {
+  return AccessibilityInfo.isReduceMotionEnabled().then(setOsReduceMotion).catch(() => undefined);
+}
+
+// Real module-load population — exactly once. Kept live afterward by the OS's
+// own change event, so flipping the system reduce-motion toggle while the app
+// is already running still propagates to every mounted `useMotion()`
+// instance, without requiring a remount.
+void syncOsReduceMotionForTests();
+AccessibilityInfo.addEventListener('reduceMotionChanged', setOsReduceMotion);
+
+/**
+ * Seeds `ZERO_MOTION`/`FULL_MOTION` SYNCHRONOUSLY from the module-level OS
+ * and override caches on every render — including a freshly-mounted
+ * instance's very first one (I-1 fix: see this file's top doc comment for
+ * why that synchronicity matters for mount-only one-shot animations like
+ * `RevealedLetter`/`Particle`). The two sources are combined with OR, never
+ * AND/XOR: that's what makes the OS win unconditionally (OS `true` -> zero,
+ * override value irrelevant) while the override can only ever add reduction
+ * on top, never re-enable motion the OS already turned off.
  */
 export function useMotion(): Motion {
-  const [reduceMotion, setReduceMotion] = useState(false);
+  const [reduceMotion, setReduceMotion] = useState(osReduceMotion);
   const [override, setOverride] = useState(currentOverride);
 
-  useEffect(() => {
-    let cancelled = false;
-
-    void AccessibilityInfo.isReduceMotionEnabled().then((enabled) => {
-      if (!cancelled && enabled) {
-        setReduceMotion(true);
-      }
-    });
-
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
+  useEffect(() => subscribeOsReduceMotion(setReduceMotion), []);
   useEffect(() => subscribeReduceMotionOverride(setOverride), []);
 
   return reduceMotion || override ? ZERO_MOTION : FULL_MOTION;
