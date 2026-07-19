@@ -87,7 +87,7 @@ appId: app.wordfall.mobile
 # `KeyValueStatsStore`).
 - assertVisible:
     text: "Streak: 1 · Best: 1"
-- assertNotVisible: "Couldn't load"
+- assertNotVisible: "Couldn't load.*"
 - tapOn: "Play again"
 - assertVisible:
     id: "e2e-answer"
