@@ -15,6 +15,7 @@ import { tokens } from '@wordfall/design-tokens';
 // apps/web/src/main.tsx's identical seed-loading step.
 import seedJson from '@wordfall/content-client/seed/seed.json';
 import { buildServices } from '../src/lib/composition';
+import { setReduceMotionOverride } from '../src/lib/motion';
 import { ServicesProvider, useServices } from '../src/lib/services';
 
 // The bundled seed must validate exactly like any snapshot the real content
@@ -35,6 +36,16 @@ if (!seed) {
 // values. `createMmkvLike()` (Step 2) already handles Expo Go vs. a native
 // build transparently, so this code never has to know which one it got.
 const services = buildServices(seed);
+
+// H6 wiring (documented in src/lib/motion.ts): seed the session-level
+// reduce-motion override from persisted settings at startup, so a
+// previously-saved `reduceMotionOverride: true` takes effect without the
+// user having to revisit Settings. Fire-and-forget by design — motion
+// defaults to the OS preference until this resolves.
+void services.settings
+  .get()
+  .then((s) => setReduceMotionOverride(s.reduceMotionOverride))
+  .catch(() => {});
 
 /**
  * Mounted once here (not per-screen): starts the launch sync during Splash
