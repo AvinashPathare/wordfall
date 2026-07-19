@@ -43,6 +43,15 @@ const mockedSettle = vi.mocked(whenAnimationsSettle);
 
 vi.mock('../src/lib/returning', () => ({ markRoundCompleted: vi.fn() }));
 
+// G8: `Play` now fires `soundManager.play(...)` on every guess/round-end.
+// `SoundManager` itself already swallows every error (a failed sound must
+// never affect gameplay — see `src/lib/sound.ts`'s own doc comment), so this
+// suite's timing-sensitive assertions are unaffected either way; mocked
+// purely to keep this file's output free of jsdom's "HTMLMediaElement not
+// implemented" console noise, the same rationale this file already applies
+// to `canvas-confetti` above.
+vi.mock('howler', () => ({ Howl: vi.fn(() => ({ play: vi.fn() })) }));
+
 const VALID_CATEGORY_ID = 'cat-alpha';
 const ANSWER = 'ALPHA'; // buildStubServices() (test/fixtures.ts) always seeds this single word.
 // ALPHA's letters are A, L, P, H — none of the below appear in it, so

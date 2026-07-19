@@ -16,6 +16,17 @@ export interface Services {
   /** F-SET-01..04 (G6/M3-4) — persisted sound/haptics/reduce-motion + reset-stats. */
   settings: SettingsStore;
   analytics: Analytics;
+  /**
+   * M3-6/G7 — mirrors apps/mobile/src/lib/services.tsx's identical optional
+   * seam: `useGameRound`'s own `rand?: () => number` (§3 frozen contract),
+   * threaded straight through by `Play` (never constructed here). Real
+   * production wiring (`main.tsx`) never sets this — omitted entirely,
+   * defaulting `useGameRound` to `Math.random` — it exists purely so tests
+   * can force `revealHintLetter`'s candidate selection deterministically
+   * (`rand: () => 0` always picks the alphabetically-first unrevealed
+   * letter), same rationale as mobile's own EXPO_PUBLIC_E2E-gated use.
+   */
+  rand?: () => number;
 }
 
 const ServicesContext = createContext<Services | null>(null);

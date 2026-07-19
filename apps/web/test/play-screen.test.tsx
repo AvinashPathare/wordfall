@@ -17,6 +17,15 @@ vi.mock('../src/lib/returning', () => ({
   markRoundCompleted: vi.fn(),
 }));
 
+// G8: `Play` now fires `soundManager.play(...)` on every guess/round-end.
+// `SoundManager` itself already swallows every error (a failed sound must
+// never affect gameplay — see `src/lib/sound.ts`'s own doc comment), so this
+// suite's assertions are unaffected either way; mocked purely to keep this
+// file's output free of jsdom's "HTMLMediaElement not implemented" console
+// noise, the same rationale overlay.test.tsx already applies to
+// `canvas-confetti`.
+vi.mock('howler', () => ({ Howl: vi.fn(() => ({ play: vi.fn() })) }));
+
 import { markRoundCompleted } from '../src/lib/returning';
 
 const mockedMarkRoundCompleted = vi.mocked(markRoundCompleted);

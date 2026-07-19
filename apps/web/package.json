@@ -22,6 +22,7 @@
     "@wordfall/game-core": "workspace:*",
     "@wordfall/game-hooks": "workspace:*",
     "canvas-confetti": "^1.9.4",
+    "howler": "^2.2.4",
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
     "react-router": "^7.18.1"
@@ -33,6 +34,7 @@
     "@testing-library/react": "^16.3.2",
     "@testing-library/user-event": "^14.6.1",
     "@types/canvas-confetti": "^1.9.0",
+    "@types/howler": "^2.2.13",
     "@types/node": "^20.17.0",
     "@types/react": "^19.2.17",
     "@types/react-dom": "^19.2.3",

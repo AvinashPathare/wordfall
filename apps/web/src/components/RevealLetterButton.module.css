@@ -1,0 +1,28 @@
+/* Mirrors apps/mobile's RevealLetterButton styling (gold-outline pill) —
+   >=44px minimum touch target (§4 a11y), same as every other interactive
+   control in this app. */
+.button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 8px 16px;
+  border: 2px solid var(--wf-color-gold);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--wf-color-gold);
+  font-family: var(--wf-font-inter-family), system-ui, sans-serif;
+  font-weight: 600;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+
+/* Dimmed when disabled (§4 a11y — distinct beyond color: layered on top of
+   the native `disabled` attribute/cursor, never a color-only signal). */
+.button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.button:focus-visible {
+  outline: 3px solid var(--wf-color-ink);
+  outline-offset: 2px;
+}

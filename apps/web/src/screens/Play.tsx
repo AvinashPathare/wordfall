@@ -8,19 +8,21 @@ import { markRoundCompleted } from '../lib/returning';
 import { usePhysicalKeyboard } from '../lib/physical-keyboard';
 import { buildGuessAnnouncement, buildResultAnnouncement } from '../lib/announcements';
 import { whenAnimationsSettle } from '../lib/animations';
+import { createSoundManager, type SoundManager } from '../lib/sound';
 import { WordBoard } from '../components/WordBoard';
 import { Keyboard } from '../components/Keyboard';
 import { LivesHearts } from '../components/LivesHearts';
 import { HintLine } from '../components/HintLine';
+import { RevealLetterButton } from '../components/RevealLetterButton';
 import { GallowsFigure } from '../components/GallowsFigure';
 import { ResultOverlay } from '../components/ResultOverlay';
 
 /**
  * Gameplay screen (G3a board/keyboard/lives + G3b gallows/reveal cascade/
- * announcements). Layout, top to bottom: lives + hint, the gallows figure,
- * the word board, then the on-screen keyboard. All game state flows through
- * `useGameRound` (§3 frozen contract) — this screen owns only view-local
- * concerns:
+ * announcements + G7 hint/streak + G8 sound). Layout, top to bottom: lives +
+ * hint + reveal-a-letter, the gallows figure, the word board, then the
+ * on-screen keyboard. All game state flows through `useGameRound` (§3 frozen
+ * contract) — this screen owns only view-local concerns:
  *
  *  - The category lookup for the `--category` custom property. `useGameRound`
  *    doesn't expose the category (only `categoryId` in, round state out), so
@@ -40,16 +42,58 @@ import { ResultOverlay } from '../components/ResultOverlay';
  *    inputs, same deterministic pure function, so it's guaranteed to agree
  *    with the hook's real state transition without diffing before/after
  *    hook state or waiting on a re-render.
+ *  - Announcement ownership (G7 — mirrors apps/mobile's H7 ground truth):
+ *    `handleGuess` below is no longer the ONLY thing that updates the shared
+ *    `announcement` state — `RevealLetterButton` (`onAnnounce`) owns the
+ *    narrow hint-reveal sliver of that same channel (and the result
+ *    announcement when a hint itself ends the round; see that component's
+ *    own doc comment for why). `handleGuess` still owns every announcement a
+ *    GUESS produces, per-guess AND result alike — between the two callers,
+ *    there is still exactly one announcement per round end, never two,
+ *    regardless of whether a guess or a hint caused it.
+ *  - G8's win/lose/key/correct/wrong sound cues: `soundManager` (one
+ *    `SoundManager` per `Play` mount, lazily built — see `src/lib/sound.ts`'s
+ *    own doc comment for why constructing it is cheap and doesn't itself
+ *    touch `howler`) — `key`/`correct`/`wrong` fire from `handleGuess`
+ *    (reusing the SAME `result` it already derives to announce, never
+ *    re-deriving the outcome a second time), `win`/`lose` fire from the
+ *    round-end effect below (centralized there, not duplicated in
+ *    `handleGuess`, since a hint can also end a round — "exactly once,
+ *    whatever the cause", same rationale as `markRoundCompleted()`).
  */
 export function Play(): React.JSX.Element {
   const { categoryId } = useParams<{ categoryId: string }>();
-  const { repo, recent, stats, analytics } = useServices();
+  const { repo, recent, stats, settings, analytics, rand } = useServices();
   const navigate = useNavigate();
 
-  const { round, livesLeft, hint, guess, playAgain, abandon } = useGameRound(
-    { repo, recent, stats, analytics },
+  // `exactOptionalPropertyTypes` (packages/config's shared tsconfig) treats
+  // an object literal's `rand: undefined` as distinct from omitting the
+  // `rand` key entirely — `services.rand` reads as `(() => number) |
+  // undefined` (`Services`' own `rand?:` is optional), so it can't be passed
+  // straight through to `UseGameRoundDeps`'s equally-optional `rand?:
+  // () => number` without narrowing first. Branching here (rather than a
+  // `... ?? {}` spread) lets TypeScript narrow `rand` to `() => number` in
+  // the truthy branch and omit the key entirely in the other — mirrors
+  // apps/mobile's identical `app/play/[categoryId].tsx` branch.
+  const { round, livesLeft, hint, hintUsed, guess, useHint: revealHint, playAgain, abandon } = useGameRound(
+    rand ? { repo, recent, stats, analytics, rand } : { repo, recent, stats, analytics },
     categoryId ?? ''
   );
+
+  // G8: one `SoundManager` per `Play` mount (lazily built — see
+  // `src/lib/sound.ts`'s own doc comment for why constructing it is cheap
+  // and doesn't itself touch `howler`). `useServices()` doesn't carry a
+  // shared instance across screens (that would need `services.tsx`/
+  // `main.tsx` wiring, outside this task's file discipline) — a fresh
+  // instance per Play mount is fine, since Play only mounts once per
+  // category visit, and each instance independently re-derives its own
+  // "sound enabled" / cached-Howl-object state from the same persisted
+  // `settings` store either way.
+  const soundManagerRef = useRef<SoundManager | null>(null);
+  if (!soundManagerRef.current) {
+    soundManagerRef.current = createSoundManager(settings);
+  }
+  const soundManager = soundManagerRef.current;
 
   const [categories, setCategories] = useState<Category[] | null>(null);
   const [pressedLetter, setPressedLetter] = useState<string | null>(null);
@@ -86,6 +130,13 @@ export function Play(): React.JSX.Element {
     };
   }, [abandon]);
 
+  // Round-end effect (`markRoundCompleted()`, extended by G8): fires exactly
+  // once per round end, regardless of what actually ended it — a guess
+  // (`handleGuess` below) or a hint (`RevealLetterButton`). Centralizing the
+  // win/lose sound cue here (rather than duplicating it in both
+  // `handleGuess` and the hint flow) is what makes "exactly once, whatever
+  // the cause" hold for free, the same way it already does for
+  // `markRoundCompleted()` — mirrors apps/mobile's identical effect (H8).
   const recordedRoundEndRef = useRef(false);
   useEffect(() => {
     if (!round) {
@@ -98,8 +149,9 @@ export function Play(): React.JSX.Element {
     if (!recordedRoundEndRef.current) {
       recordedRoundEndRef.current = true;
       void markRoundCompleted();
+      soundManager.play(round.status === 'won' ? 'win' : 'lose');
     }
-  }, [round]);
+  }, [round, soundManager]);
 
   // ResultOverlay visibility gate (F-END-01..03, § G4): shown only once the
   // round has actually ended AND whenAnimationsSettle resolves on the board
@@ -151,11 +203,25 @@ export function Play(): React.JSX.Element {
               ? buildGuessAnnouncement(result.outcome, upper, result.state)
               : buildResultAnnouncement(result.state)
           );
+          // G8 reuses this SAME `result` for its own sound cues — never
+          // re-derives the outcome a second time. `key` plays for every
+          // accepted press (any non-`'ignored'` outcome); `correct`/`wrong`
+          // layer on top once the outcome is known. win/lose are NOT fired
+          // from here — see the `recordedRoundEndRef` effect above for why
+          // those are centralized there instead (a hint can also end a
+          // round, not just a guess) — mirrors apps/mobile's identical
+          // `handleGuess` (H8).
+          soundManager.play('key');
+          if (result.outcome === 'correct') {
+            soundManager.play('correct');
+          } else if (result.outcome === 'wrong') {
+            soundManager.play('wrong');
+          }
         }
       }
       guess(letter);
     },
-    [round, guess]
+    [round, guess, soundManager]
   );
 
   usePhysicalKeyboard(handleGuess, { enabled: round?.status === 'playing' });
@@ -172,6 +238,7 @@ export function Play(): React.JSX.Element {
         <>
           <LivesHearts maxWrong={round.maxWrong} livesLeft={livesLeft} />
           <HintLine hint={hint} />
+          <RevealLetterButton round={round} hintUsed={hintUsed} onHint={revealHint} onAnnounce={setAnnouncement} />
           <div ref={boardAreaRef} tabIndex={-1} data-testid="board-area">
             <GallowsFigure wrongCount={round.wrongGuesses.length} />
             <WordBoard words={round.words} pulseEnabled={round.status === 'playing'} />
@@ -187,7 +254,13 @@ export function Play(): React.JSX.Element {
             {announcement}
           </p>
           {overlayVisible && round.status !== 'playing' ? (
-            <ResultOverlay state={round} onPlayAgain={playAgain} onCategories={() => navigate('/categories')} />
+            <ResultOverlay
+              state={round}
+              onPlayAgain={playAgain}
+              onCategories={() => navigate('/categories')}
+              stats={stats}
+              categoryId={categoryId ?? ''}
+            />
           ) : null}
         </>
       ) : null}

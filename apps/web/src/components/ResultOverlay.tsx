@@ -1,12 +1,23 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import type { RoundState } from '@wordfall/game-core';
+import type { StatsStore } from '@wordfall/content-client';
 import { ConfettiBurst } from './ConfettiBurst';
+import { StreakBadge } from './StreakBadge';
 import styles from './ResultOverlay.module.css';
 
 export interface ResultOverlayProps {
   state: RoundState;
   onPlayAgain: () => void;
   onCategories: () => void;
+  /**
+   * G7's streak badge inputs — both optional so every existing caller that
+   * predates G7 (this file's own `test/overlay.test.tsx`, which this task
+   * does not touch) keeps rendering an empty `streak-badge-slot`, exactly as
+   * that suite already asserts. `Play` (the only real caller) always passes
+   * both — mirrors apps/mobile's identical `ResultOverlay` prop pair (H7).
+   */
+  stats?: StatsStore | undefined;
+  categoryId?: string | undefined;
 }
 
 const FOCUSABLE_SELECTOR = 'button:not([disabled]), [href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
@@ -36,7 +47,7 @@ function missedLetters(state: RoundState): string[] {
  * it's given (the `state.status === 'playing'` guard below is defensive
  * only, never expected to actually render in production).
  */
-export function ResultOverlay({ state, onPlayAgain, onCategories }: ResultOverlayProps): React.JSX.Element | null {
+export function ResultOverlay({ state, onPlayAgain, onCategories, stats, categoryId }: ResultOverlayProps): React.JSX.Element | null {
   const dialogRef = useRef<HTMLDivElement>(null);
   const playAgainRef = useRef<HTMLButtonElement>(null);
   const [visible, setVisible] = useState(false);
@@ -128,6 +139,16 @@ export function ResultOverlay({ state, onPlayAgain, onCategories }: ResultOverla
         </p>
         {!won ? (
           <p className={styles.summary}>{missed.length > 0 ? `Missed letters: ${missed.join(', ')}` : 'No missed letters'}</p>
+        ) : null}
+        {won ? (
+          // G7's slot (§ G4 ground truth: "keep it empty — G7's job") — now
+          // filled. `stats`/`categoryId` stay optional (see this
+          // component's own prop doc comment), so the slot renders empty
+          // whenever either is missing — the exact behavior
+          // `test/overlay.test.tsx`'s pre-G7 suite already asserts.
+          <div data-testid="streak-badge-slot">
+            {stats && categoryId ? <StreakBadge stats={stats} categoryId={categoryId} /> : null}
+          </div>
         ) : null}
         <div className={styles.actions}>
           <button type="button" ref={playAgainRef} className={styles.primary} onClick={onPlayAgain}>
