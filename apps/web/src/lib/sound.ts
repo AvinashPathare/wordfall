@@ -81,7 +81,15 @@ export function createSoundManager(settings: SettingsStore): SoundManager {
 
   function loadHowler(): Promise<HowlerModule> {
     if (!howlerModulePromise) {
-      howlerModulePromise = import('howler');
+      // On rejection, reset the cache so the NEXT play() retries the import
+      // (M3-6 review): without this, one transient failure (stale chunk hash
+      // after a redeploy, network blip) would leave the rejected promise
+      // cached and sound silently dead for the rest of this SoundManager's
+      // life — mobile's require()-based loader self-heals the same way.
+      howlerModulePromise = import('howler').catch((error: unknown) => {
+        howlerModulePromise = null;
+        throw error;
+      });
     }
     return howlerModulePromise;
   }
