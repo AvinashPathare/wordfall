@@ -104,11 +104,21 @@ export function Play(): React.JSX.Element {
 
   useEffect(() => {
     let cancelled = false;
-    void repo.getCategories().then((result) => {
-      if (!cancelled) {
-        setCategories(result);
-      }
-    });
+    void repo
+      .getCategories()
+      .then((result) => {
+        if (!cancelled) {
+          setCategories(result);
+        }
+      })
+      // Mirrors mobile's M3-1 fallback (M3 final review MIN-2): a rejected
+      // read resolves to "no categories" (unknown-category redirect path)
+      // instead of a forever-null hang + unhandled rejection.
+      .catch(() => {
+        if (!cancelled) {
+          setCategories([]);
+        }
+      });
     return () => {
       cancelled = true;
     };

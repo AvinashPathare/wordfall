@@ -25,6 +25,14 @@ export default mergeConfig(baseConfig, defineConfig({
   test: {
     environment: 'node',
     include: ['test/**/*.test.ts'],
+    // Each test file boots its own fresh PGlite WASM instance (createTestDb).
+    // Under an uncached parallel `turbo run test` the default worker count
+    // makes those instances contend for CPU until createTestDb() times out —
+    // the recurring "cms flake" ledgered across Workstreams E–M3 (final M3
+    // review C.14 ruling: cap workers HERE, in the package, so the fix
+    // travels into every invocation context; a turbo-wide throttle would
+    // slow the whole matrix for a cms-specific contention).
+    maxWorkers: 2,
     server: {
       deps: {
         inline: ['next-auth', '@auth/core'],

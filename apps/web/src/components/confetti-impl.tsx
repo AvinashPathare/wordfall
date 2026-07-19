@@ -39,6 +39,19 @@ function resolveColors(categoryColor?: string): string[] {
  */
 export default function ConfettiImpl({ categoryColor }: ConfettiImplProps): null {
   useEffect(() => {
+    // canvas-confetti is JS/rAF-driven, so the global-css reduced-motion kill
+    // block (which only reaches CSS animations/transitions) cannot touch it —
+    // gate BOTH web arms here explicitly (M3 final review IMP-1), mirroring
+    // mobile's ConfettiBurst `motion.transition === 0` gate.
+    // (matchMedia guarded: jsdom doesn't implement it — the attribute arm
+    // still applies there, and real browsers always have it.)
+    if (
+      (typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches) ||
+      document.documentElement.getAttribute('data-reduce-motion') === 'true'
+    ) {
+      return;
+    }
     const colors = resolveColors(categoryColor);
     const endAt = Date.now() + BURST_DURATION_MS;
 

@@ -135,7 +135,9 @@ export default function SettingsScreen(): React.JSX.Element {
           text: 'Reset',
           style: 'destructive',
           onPress: () => {
-            void stats.resetAll();
+            // Same .catch class as the M3-1 sweep (M3 final review MIN-1):
+            // swallow so a rejected reset can't become an unhandled rejection.
+            void stats.resetAll().catch(() => {});
           },
         },
       ]

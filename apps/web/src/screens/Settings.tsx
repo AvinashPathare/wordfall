@@ -210,7 +210,10 @@ export function Settings(): React.JSX.Element {
   const handleResetStatsCancel = useCallback(() => setConfirmingReset(false), []);
   const handleResetStatsConfirm = useCallback(() => {
     setConfirmingReset(false);
-    void stats.resetAll();
+    // Same .catch class as the M3-1 sweep (M3 final review MIN-1): a rejected
+    // reset is a silent non-reset — swallow to avoid an unhandled rejection;
+    // stats simply remain, visibly, un-reset.
+    void stats.resetAll().catch(() => {});
   }, [stats]);
 
   return (
