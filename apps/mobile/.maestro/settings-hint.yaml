@@ -1,0 +1,62 @@
+appId: app.wordfall.mobile
+---
+# H5 settings-hint.yaml — two independent proofs in one flow:
+#  (1) a settings toggle survives a full app relaunch through REAL native
+#      MMKV — the ONLY test anywhere in this codebase that proves native
+#      MMKV actually works: apps/mobile/test/storage.test.ts (jest) only
+#      ever exercises `createMmkvLike()`'s in-memory Expo-Go fallback,
+#      since jest never runs inside a real native build
+#      (apps/mobile/src/lib/storage.ts's own doc comment).
+#  (2) the "Reveal a letter" hint flow (F-END, H7).
+- launchApp:
+    clearState: true
+- tapOn: "Play"
+- tapOn: "Settings"
+- assertVisible:
+    id: "setting-row-sound"
+# `checked: true` disambiguates the actual interactive Switch from the
+# plain "Sound" label Text beside it in the same row (both carry the
+# visible/accessible text "Sound" — only the real Switch exposes a
+# `checked` accessibility state) — also confirms sound's persisted default
+# is ON before the toggle below
+# (packages/content-client/src/settings-store.ts's `DEFAULTS.sound: true`).
+- tapOn:
+    text: "Sound"
+    checked: true
+- assertVisible:
+    text: "Sound"
+    checked: false
+- killApp
+# Relaunch WITHOUT clearState — the persisted `sound: false` must survive.
+- launchApp
+- tapOn: "Play"
+- tapOn: "Settings"
+- assertVisible:
+    id: "setting-row-sound"
+# THE real MMKV persistence proof: sound is still OFF after a full app
+# relaunch, read back from `KeyValueSettingsStore.get()` over a fresh
+# `createMMKV()` instance, not anything held in JS memory across the
+# relaunch.
+- assertVisible:
+    text: "Sound"
+    checked: false
+    timeout: 10000
+- tapOn: "Back"
+- tapOn: "Animals"
+# Round 1 = LION again (see offline-round.yaml's own doc comment for the
+# full pick derivation — recentIds for "animals" is still empty here, since
+# no round has been played anywhere in THIS flow yet).
+# `revealHintLetter` (packages/game-core/src/round.ts) sorts LION's
+# distinct unrevealed letters alphabetically — I, L, N, O — and, with
+# `rand: () => 0`, picks index 0 -> "I".
+- assertVisible:
+    id: "e2e-answer"
+    text: "LION"
+- tapOn: "Reveal a letter"
+# WordBoard collapses into one accessible element whose label is
+# "<n> letters, <m> words[, <X> revealed]"
+# (apps/mobile/src/components/WordBoard.tsx's `summaryLabel`) — "I
+# revealed" appearing proves the hint actually revealed a letter.
+- assertVisible:
+    text: "I revealed"
+    timeout: 10000

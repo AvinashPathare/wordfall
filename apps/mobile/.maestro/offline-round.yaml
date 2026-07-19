@@ -1,0 +1,97 @@
+appId: app.wordfall.mobile
+---
+# H5 offline-round.yaml (F-SYNC offline play — a full round, airplane-mode,
+# seed-only, no network at any point after the very first cold launch).
+#
+# Location: apps/mobile/.maestro/ (not a repo-root .maestro/) — Maestro
+# flows are appId/native-build-specific, and apps/mobile is the only app in
+# this monorepo with an appId at all (apps/web is a PWA with no native
+# build); this also mirrors how apps/web's own e2e specs live under
+# apps/web/e2e rather than the repo root.
+#
+# Pick derivation — VERIFIED against source, not assumed (H5 brief's
+# explicit instruction):
+#   packages/game-core/src/select.ts's `pickWord`: `index =
+#   Math.floor(rand() * pool.length)`, so `rand: () => 0` always yields
+#   `pool[0]`.
+#   packages/content-client/src/content-filters.ts's `selectEnabledWords`
+#   is a plain `.filter()` — it preserves seed.json's word order, it never
+#   sorts.
+#   packages/content-client/seed/seed.json's "animals" words, in file
+#   order: LION (animals-01), TIGER (animals-02), ELEPHANT, GIRAFFE, ZEBRA,
+#   PANDA, DOLPHIN, EAGLE, RABBIT, MONKEY.
+#   apps/mobile/src/lib/composition.ts sets `services.rand = () => 0` only
+#   when `EXPO_PUBLIC_E2E === '1'` (the CI native build's Gradle step sets
+#   this), threaded into `useGameRound`/`useHint` via
+#   packages/game-hooks/src/use-game-round.ts.
+# Round 1 (fresh install via `clearState: true` below -> empty recentIds ->
+# no exclusion window): pool = all 10 enabled animals words -> pool[0] =
+# LION. Round 2 ("Play again": `recent.push` already recorded LION's id
+# after round 1, so recentIds = [animals-01]; windowSize = min(5,
+# enabled.length-1) = 5, so LION is excluded): pool = the other 9, same
+# order -> pool[0] = TIGER. Matches the H5 brief's pinned picks exactly.
+- launchApp:
+    clearState: true
+- setAirplaneMode: enabled
+- killApp
+# Relaunch happens with airplane mode already on — offline from first
+# paint, not just from some later point in the flow.
+- launchApp
+- assertVisible: "Wordfall"
+- assertNotVisible: "Couldn't load"
+- tapOn: "Play"
+- assertVisible:
+    id: "categories-grid"
+- assertNotVisible: "Couldn't load"
+- tapOn: "Animals"
+- assertVisible:
+    id: "e2e-answer"
+    text: "LION"
+# Win LION: L, I, O, N, each tapped with zero Maestro-imposed settle delay
+# — several taps in quick succession, exercising Reanimated's begin/end
+# threading under genuinely rapid guesses (H3b review flag: jest cannot
+# reproduce real-frame-rate rapid input, only a real device/emulator run
+# can).
+- tapOn:
+    text: "Letter L"
+    waitToSettleTimeoutMs: 0
+- tapOn:
+    text: "Letter I"
+    waitToSettleTimeoutMs: 0
+- tapOn:
+    text: "Letter O"
+    waitToSettleTimeoutMs: 0
+- tapOn:
+    text: "Letter N"
+    waitToSettleTimeoutMs: 0
+- assertVisible:
+    text: "You won"
+    timeout: 10000
+# F-END-04 streak badge (H7) — first-ever win in a never-before-played
+# category: streak 1, best 1 (packages/content-client/src/stats-store.ts's
+# `KeyValueStatsStore`).
+- assertVisible:
+    text: "Streak: 1 · Best: 1"
+- assertNotVisible: "Couldn't load"
+- tapOn: "Play again"
+- assertVisible:
+    id: "e2e-answer"
+    text: "TIGER"
+# Lose TIGER: Q, W, X, Z, B, C — none of these six letters appear in
+# T-I-G-E-R (checked directly against the word above before pinning them),
+# so all six land as wrong guesses — exactly `config.maxWrong`
+# (seed.json: 6) — ending the round in a loss on the sixth.
+- tapOn: "Letter Q"
+- tapOn: "Letter W"
+- tapOn: "Letter X"
+- tapOn: "Letter Z"
+- tapOn: "Letter B"
+- tapOn: "Letter C"
+- assertVisible:
+    text: "Out of lives"
+    timeout: 10000
+- assertVisible:
+    id: "e2e-answer"
+    text: "TIGER"
+- assertVisible: "Missed letters"
+- assertNotVisible: "Couldn't load"

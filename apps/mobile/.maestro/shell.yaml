@@ -1,0 +1,41 @@
+appId: app.wordfall.mobile
+---
+# H5 shell.yaml — app-shell navigation: the returning-player skip-to-
+# Categories on relaunch, and back-to-Splash from there (F-SPL-03).
+#
+# Self-contained: completes its own fresh round (rather than depending on
+# offline-round.yaml having already run within the same `maestro test
+# .maestro/` invocation) — Maestro flow files in one directory are not
+# guaranteed to share app state or run in a particular order, and the H5
+# brief's own wording ("completed round precondition — or reuse a fresh
+# launch + quick win") allows exactly this.
+- launchApp:
+    clearState: true
+- tapOn: "Play"
+- assertVisible:
+    id: "categories-grid"
+- tapOn: "Animals"
+# Round 1 = LION (see offline-round.yaml's own doc comment for the full,
+# source-verified derivation) — won here just to reach a completed round;
+# the exact win path isn't this flow's concern.
+- tapOn: "Letter L"
+- tapOn: "Letter I"
+- tapOn: "Letter O"
+- tapOn: "Letter N"
+- assertVisible:
+    text: "You won"
+    timeout: 10000
+- killApp
+# Relaunch WITHOUT clearState: the persisted "completed a round" flag
+# (RETURNING_KEY, apps/mobile/src/lib/returning.ts's `markRoundCompleted`,
+# fired the instant the round above ended) must survive — it's exactly what
+# Splash's own `hasCompletedRound()` check reads on this next launch.
+- launchApp
+# Returning player: Splash `router.push`es straight to /categories (a PUSH,
+# not a REPLACE — F-SPL-03 — so Splash stays reachable below it on the back
+# stack). Asserted here by landing on Categories with no "Play" tap at all.
+- assertVisible:
+    id: "categories-grid"
+    timeout: 10000
+- back
+- assertVisible: "Wordfall"

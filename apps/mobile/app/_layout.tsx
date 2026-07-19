@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -17,6 +18,13 @@ import seedJson from '@wordfall/content-client/seed/seed.json';
 import { buildServices } from '../src/lib/composition';
 import { setReduceMotionOverride } from '../src/lib/motion';
 import { ServicesProvider, useServices } from '../src/lib/services';
+import { markAppLaunch, markFirstInteractive } from '../src/lib/perf';
+
+// H5 cold-start mark #1: this module's own evaluation is the earliest point
+// this app's JS gets to run at all — see src/lib/perf.ts's own doc comment
+// for the full mark pair and why this is a hand-rolled Date.now() module
+// rather than react-native-performance.
+markAppLaunch();
 
 // The bundled seed must validate exactly like any snapshot the real content
 // service could ever serve — a broken committed seed is a build-breaking
@@ -83,6 +91,24 @@ const FONTS_TO_LOAD = {
 /** Dark theme root view (Night bg) wrapping every screen. */
 export default function RootLayout(): React.JSX.Element {
   const [fontsLoaded, fontError] = useFonts(FONTS_TO_LOAD);
+
+  // H5 cold-start mark #2: `first_interactive`. This effect's dependency
+  // array is the SAME gate the early return below reads — the font-load
+  // condition — so it lands on the exact render that first commits real
+  // content (the `Stack` and, inside it, the first matched route, e.g.
+  // Splash) instead of the placeholder `View` above. React runs a subtree's
+  // effects bottom-up within one commit, so by the time THIS effect fires,
+  // that freshly-mounted first screen's own effects (if any) have already
+  // run — this is a faithful "first screen mounted" proxy from `_layout.tsx`
+  // alone, without this task's file discipline needing to touch any
+  // individual screen file. `markFirstInteractive` itself is idempotent
+  // (first call wins — see src/lib/perf.ts), so re-running this effect on a
+  // later, unrelated re-render is harmless.
+  useEffect(() => {
+    if (fontsLoaded || fontError) {
+      markFirstInteractive();
+    }
+  }, [fontsLoaded, fontError]);
 
   // Splash-blocking per the Expo idiom: hold the app's own content (not the
   // native launch splash — this task adds no dependency beyond the three
