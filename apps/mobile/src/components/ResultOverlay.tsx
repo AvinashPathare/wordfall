@@ -2,10 +2,12 @@ import { useEffect, useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { cancelAnimation, useAnimatedStyle, useSharedValue, withSequence, withTiming } from 'react-native-reanimated';
 import type { RoundState } from '@wordfall/game-core';
+import type { StatsStore } from '@wordfall/content-client';
 import { tokens } from '@wordfall/design-tokens';
 import { useMotion } from '../lib/motion';
 import { usePendingAnimations } from '../lib/animation-pending';
 import { ConfettiBurst } from './ConfettiBurst';
+import { StreakBadge } from './StreakBadge';
 
 export interface ResultOverlayProps {
   state: RoundState;
@@ -13,6 +15,15 @@ export interface ResultOverlayProps {
   onCategories: () => void;
   /** See `ConfettiBurst`'s own doc comment — threaded straight through. */
   categoryColor?: string | undefined;
+  /**
+   * H7's streak badge inputs — both optional so every existing caller that
+   * predates H7 (this file's own `test/overlay.test.tsx`, which this task
+   * does not touch) keeps rendering an empty `streak-badge-slot`, exactly as
+   * that suite already asserts. `Play` (the only real caller) always passes
+   * both.
+   */
+  stats?: StatsStore | undefined;
+  categoryId?: string | undefined;
 }
 
 /** Gentle shake keyframe offsets (px, translateX) — symmetric, settling back to 0. */
@@ -113,7 +124,14 @@ function missedLetters(state: RoundState): string[] {
  * 0, remounting, and repeating forever. Read-only is what breaks that
  * cycle.
  */
-export function ResultOverlay({ state, onPlayAgain, onCategories, categoryColor }: ResultOverlayProps): React.JSX.Element | null {
+export function ResultOverlay({
+  state,
+  onPlayAgain,
+  onCategories,
+  categoryColor,
+  stats,
+  categoryId,
+}: ResultOverlayProps): React.JSX.Element | null {
   const { count, getCount } = usePendingAnimations();
   const motion = useMotion();
   const won = state.status === 'won';
@@ -221,9 +239,14 @@ export function ResultOverlay({ state, onPlayAgain, onCategories, categoryColor 
             </Text>
           ) : null}
           {won ? (
-            // H7's slot — deliberately kept empty here, not this task's job
-            // (H4 ground truth: "keep it empty — H7's job").
-            <View testID="streak-badge-slot" />
+            // H7's slot (H4 ground truth: "keep it empty — H7's job") — now
+            // filled. `stats`/`categoryId` stay optional (see this
+            // component's own prop doc comment), so the slot renders empty
+            // whenever either is missing — the exact behavior
+            // `test/overlay.test.tsx`'s pre-H7 suite already asserts.
+            <View testID="streak-badge-slot">
+              {stats && categoryId ? <StreakBadge stats={stats} categoryId={categoryId} /> : null}
+            </View>
           ) : null}
           <View style={styles.actions}>
             <Pressable

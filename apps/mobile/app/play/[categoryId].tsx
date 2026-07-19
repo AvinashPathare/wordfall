@@ -3,17 +3,20 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { AccessibilityInfo, StyleSheet, Text, View } from 'react-native';
 import { useGameRound } from '@wordfall/game-hooks';
 import { guessLetter, type RoundState } from '@wordfall/game-core';
-import type { Category } from '@wordfall/content-client';
+import type { Category, StatsStore } from '@wordfall/content-client';
 import { tokens } from '@wordfall/design-tokens';
 import { useServices } from '../../src/lib/services';
 import { markRoundCompleted } from '../../src/lib/returning';
 import { buildGuessAnnouncement, buildResultAnnouncement } from '../../src/lib/announcements';
 import { isSimplifiedTier } from '../../src/lib/deviceTier';
 import { AnimationPendingProvider, usePendingAnimations } from '../../src/lib/animation-pending';
+import { createSoundManager, type SoundManager } from '../../src/lib/sound';
+import { useHaptics, type HapticsController } from '../../src/lib/haptics';
 import { WordBoard } from '../../src/components/WordBoard';
 import { Keyboard } from '../../src/components/Keyboard';
 import { LivesHearts } from '../../src/components/LivesHearts';
 import { HintLine } from '../../src/components/HintLine';
+import { RevealLetterButton } from '../../src/components/RevealLetterButton';
 import { GallowsFigure } from '../../src/components/GallowsFigure';
 import { ResultOverlay } from '../../src/components/ResultOverlay';
 
@@ -102,7 +105,7 @@ import { ResultOverlay } from '../../src/components/ResultOverlay';
  */
 export default function Play(): React.JSX.Element {
   const { categoryId } = useLocalSearchParams<{ categoryId: string }>();
-  const { repo, recent, stats, analytics, rand } = useServices();
+  const { repo, recent, stats, settings, analytics, rand } = useServices();
   const router = useRouter();
   const [simplified] = useState(() => isSimplifiedTier());
 
@@ -114,10 +117,32 @@ export default function Play(): React.JSX.Element {
   // () => number` without narrowing first. Branching here (rather than a
   // `... ?? {}` spread) lets TypeScript narrow `rand` to `() => number` in
   // the truthy branch and omit the key entirely in the other.
-  const { round, livesLeft, hint, guess, playAgain, abandon } = useGameRound(
-    rand ? { repo, recent, stats, analytics, rand } : { repo, recent, stats, analytics },
-    categoryId ?? ''
-  );
+  const {
+    round,
+    livesLeft,
+    hint,
+    hintUsed,
+    guess,
+    useHint: revealHint,
+    playAgain,
+    abandon,
+  } = useGameRound(rand ? { repo, recent, stats, analytics, rand } : { repo, recent, stats, analytics }, categoryId ?? '');
+
+  // H8: one `SoundManager`/haptics controller per Play mount (lazily built —
+  // see `src/lib/sound.ts`'s own doc comment for why constructing it is
+  // cheap and doesn't itself touch `expo-av`). `useServices()` doesn't carry
+  // a shared instance across screens (that would need `services.tsx`/
+  // `_layout.tsx` wiring, outside this task's file discipline) — a fresh
+  // instance per Play mount is fine, since Play only mounts once per
+  // category visit, and each instance independently re-derives its own
+  // "sound enabled" / cached-Sound-object state from the same persisted
+  // `settings` store either way.
+  const soundManagerRef = useRef<SoundManager | null>(null);
+  if (!soundManagerRef.current) {
+    soundManagerRef.current = createSoundManager(settings);
+  }
+  const soundManager = soundManagerRef.current;
+  const haptics: HapticsController = useHaptics(settings);
 
   const [categories, setCategories] = useState<Category[] | null>(null);
 
@@ -149,6 +174,13 @@ export default function Play(): React.JSX.Element {
     };
   }, [abandon]);
 
+  // Round-end effect (H4's `markRoundCompleted()` call, extended by H8):
+  // fires exactly once per round end, regardless of what actually ended it
+  // — a guess (`handleGuess` below) or a hint (`RevealLetterButton`,
+  // H7). Centralizing the win/lose sound cue + haptic tick here (rather
+  // than duplicating them in both `handleGuess` and the hint flow) is what
+  // makes "exactly once, whatever the cause" hold for free, the same way it
+  // already does for `markRoundCompleted()`.
   const recordedRoundEndRef = useRef(false);
   useEffect(() => {
     if (!round) {
@@ -161,8 +193,11 @@ export default function Play(): React.JSX.Element {
     if (!recordedRoundEndRef.current) {
       recordedRoundEndRef.current = true;
       void markRoundCompleted();
+      const outcome = round.status === 'won' ? 'win' : 'lose';
+      soundManager.play(outcome);
+      haptics.tick(outcome);
     }
-  }, [round]);
+  }, [round, soundManager, haptics]);
 
   // Guess/result announcement wrapper (H3b — ports apps/web's Play.tsx
   // `handleGuess` exactly): `guessLetter` re-run here purely to *read* the
@@ -172,6 +207,16 @@ export default function Play(): React.JSX.Element {
   // `handleGuess` uses (a non-letter/already-handled input produces no
   // announcement). Routes to the per-guess builder while the round is still
   // `playing`, or the result builder once this guess ends it — never both.
+  //
+  // H8 reuses this SAME `result` for its own sound cues — never re-derives
+  // the outcome a second time (ground truth: "reuse the existing outcome
+  // derivation"). `key` plays for every accepted press (any non-`'ignored'`
+  // outcome — a disabled `KeyCap` can't produce a duplicate press in
+  // practice, but the check is harmless either way); `correct`/`wrong` layer
+  // on top once the outcome is known; a `wrong` guess also gets a haptic
+  // tick. win/lose sound+haptic are NOT fired from here — see the
+  // `recordedRoundEndRef` effect above for why those are centralized there
+  // instead (a hint can also end a round, not just a guess).
   const handleGuess = useCallback(
     (letter: string) => {
       const upper = letter.toUpperCase();
@@ -185,11 +230,18 @@ export default function Play(): React.JSX.Element {
           if (message) {
             AccessibilityInfo.announceForAccessibility(message);
           }
+          soundManager.play('key');
+          if (result.outcome === 'correct') {
+            soundManager.play('correct');
+          } else if (result.outcome === 'wrong') {
+            soundManager.play('wrong');
+            haptics.tick('wrong');
+          }
         }
       }
       guess(letter);
     },
-    [round, guess]
+    [round, guess, soundManager, haptics]
   );
 
   const category = categories?.find((entry) => entry.id === categoryId);
@@ -206,12 +258,16 @@ export default function Play(): React.JSX.Element {
             round={round}
             livesLeft={livesLeft}
             hint={hint}
+            hintUsed={hintUsed}
             simplified={simplified}
             isE2E={isE2E}
             onGuess={handleGuess}
+            onHint={revealHint}
             onPlayAgain={playAgain}
             onCategories={() => router.replace('/categories')}
             categoryColor={category?.color}
+            stats={stats}
+            categoryId={categoryId ?? ''}
           />
         </AnimationPendingProvider>
       ) : null}
@@ -223,12 +279,16 @@ interface RoundContentProps {
   round: RoundState;
   livesLeft: number;
   hint: string;
+  hintUsed: boolean;
   simplified: boolean;
   isE2E: boolean;
   onGuess: (letter: string) => void;
+  onHint: () => void;
   onPlayAgain: () => void;
   onCategories: () => void;
   categoryColor: string | undefined;
+  stats: StatsStore;
+  categoryId: string;
 }
 
 /**
@@ -271,12 +331,16 @@ function RoundContent({
   round,
   livesLeft,
   hint,
+  hintUsed,
   simplified,
   isE2E,
   onGuess,
+  onHint,
   onPlayAgain,
   onCategories,
   categoryColor,
+  stats,
+  categoryId,
 }: RoundContentProps): React.JSX.Element {
   const { count, getCount } = usePendingAnimations();
   const roundOver = round.status !== 'playing';
@@ -302,6 +366,7 @@ function RoundContent({
       >
         <LivesHearts maxWrong={round.maxWrong} livesLeft={livesLeft} />
         <HintLine hint={hint} />
+        <RevealLetterButton round={round} hintUsed={hintUsed} onHint={onHint} />
         <GallowsFigure wrongCount={round.wrongGuesses.length} simplified={simplified} />
         <WordBoard words={round.words} pulseEnabled={round.status === 'playing'} />
         <Keyboard guessed={round.guessed} wrongGuesses={round.wrongGuesses} onGuess={onGuess} />
@@ -311,7 +376,14 @@ function RoundContent({
           </Text>
         ) : null}
       </View>
-      <ResultOverlay state={round} onPlayAgain={onPlayAgain} onCategories={onCategories} categoryColor={categoryColor} />
+      <ResultOverlay
+        state={round}
+        onPlayAgain={onPlayAgain}
+        onCategories={onCategories}
+        categoryColor={categoryColor}
+        stats={stats}
+        categoryId={categoryId}
+      />
     </>
   );
 }
