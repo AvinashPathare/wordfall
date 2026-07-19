@@ -93,6 +93,55 @@ describe('Settings screen', () => {
     });
   });
 
+  /**
+   * M3-4 review fix: this screen branched off before mobile's app/settings.tsx
+   * picked up its own M3-1 `.catch`-fallback sweep, so it initially shipped
+   * without either `.catch` — a rejected mount-time `get()` left the screen
+   * stuck on "Loading settings…" forever, and a rejected `persist()` write
+   * left a switch showing a value that was never actually saved. Mirrors
+   * apps/mobile/test/settings.test.tsx's ".catch fallback sweep (M3-1 review
+   * fix)" describe block, adapted to this app's RTL/vitest idiom.
+   */
+  describe('.catch fallback sweep (M3-4 review fix)', () => {
+    it('a rejected settings.get() falls back to defaults and exits the loading state', async () => {
+      const failingStore: SettingsStore = {
+        get: vi.fn(() => Promise.reject(new Error('storage unavailable'))),
+        set: vi.fn(() => Promise.resolve()),
+      };
+      const services = { ...buildStubServices(), settings: failingStore };
+
+      renderSettings(services);
+
+      await waitFor(() => expect(screen.getByRole('switch', { name: 'Sound' })).toBeInTheDocument());
+      expect(screen.queryByText(/loading/i)).not.toBeInTheDocument();
+      expect(screen.getByRole('switch', { name: 'Sound' })).toHaveAttribute('aria-checked', 'true');
+      expect(screen.getByRole('switch', { name: 'Haptics' })).toHaveAttribute('aria-checked', 'true');
+      expect(screen.getByRole('switch', { name: 'Reduce motion' })).toHaveAttribute('aria-checked', 'false');
+    });
+
+    it('a rejected persist rolls back the optimistic toggle to its pre-toggle value', async () => {
+      const flakyStore: SettingsStore = {
+        get: vi.fn(() => Promise.resolve<Settings>({ sound: true, haptics: true, reduceMotionOverride: false })),
+        set: vi.fn(() => Promise.reject(new Error('write failed'))),
+      };
+      const services = { ...buildStubServices(), settings: flakyStore };
+      const user = userEvent.setup();
+
+      renderSettings(services);
+      const soundSwitch = await screen.findByRole('switch', { name: 'Sound' });
+      expect(soundSwitch).toHaveAttribute('aria-checked', 'true');
+
+      await user.click(soundSwitch);
+
+      // The optimistic flip to 'false' rolls back once the rejected write
+      // resolves — and the switch re-enables (its own `pending` mark clears
+      // in `finally()` regardless of success/failure). Asserting the
+      // reverted `aria-checked` value itself, not just "no crash".
+      await waitFor(() => expect(soundSwitch).toHaveAttribute('aria-checked', 'true'));
+      expect(soundSwitch).toBeEnabled();
+    });
+  });
+
   describe('Reduce motion override — immediate DOM attribute + persisted store', () => {
     it("sets data-reduce-motion='true' on <html> SYNCHRONOUSLY, ahead of the async persist resolving", async () => {
       let resolveSet: () => void = () => undefined;
@@ -176,7 +225,28 @@ describe('Settings screen', () => {
       expect(screen.getByRole('button', { name: 'Reset' })).toBeInTheDocument();
     });
 
-    it('confirming (second tap) calls stats.resetAll() and never touches recent-words', async () => {
+    /**
+     * What this actually proves: confirming calls `stats.resetAll()`
+     * exactly once, and the screen itself never calls `recent.push` (or any
+     * other method on `services.recent`) as a side effect of that
+     * confirmation — i.e. this screen's Reset-stats handler doesn't reach
+     * into recent-words at all. It does NOT prove `resetAll()` itself
+     * leaves recent-words data untouched in storage — this test mocks
+     * `stats.resetAll()`, so it never runs the real implementation against
+     * a real store.
+     *
+     * That broader guarantee holds for a structural reason instead, verified
+     * by reading (not exercising) `KeyValueStatsStore.resetAll()`
+     * (packages/content-client/src/stats-store.ts): it reads its own
+     * `stats:`-prefixed index of category ids and deletes only those
+     * `stats:`-prefixed keys plus the index key itself — it has no way to
+     * reach recent-words' keys, which live under a different prefix. The
+     * underlying `KeyValue` port (packages/content-client/src/key-value.ts)
+     * only exposes `get`/`set`/`delete` on individual keys — no "clear all"
+     * or "list keys" op — so there is no code path by which `resetAll()`
+     * could delete anything outside the keys its own index tracks.
+     */
+    it('confirming (second tap) calls stats.resetAll() exactly once, and the screen never calls services.recent.push as a side effect', async () => {
       const services = buildStubServices();
       const resetAllSpy = vi.spyOn(services.stats, 'resetAll').mockResolvedValue(undefined);
       const recentPushSpy = vi.spyOn(services.recent, 'push');
