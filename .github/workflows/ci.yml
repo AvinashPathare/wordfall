@@ -245,6 +245,12 @@ jobs:
       # `EXPO_PUBLIC_E2E=1` (composition.ts's deterministic `rand: () => 0`
       # seam, apps/mobile/.maestro/*'s pinned picks) must be set on THIS
       # step's env, not just at prebuild time above.
+      # `assembleRelease` here produces a debug-signed installable APK, not a
+      # store artifact: Expo's default `android.signingConfigs.release` falls
+      # back to the debug keystore whenever no real release credentials are
+      # configured (none are, in this CI job) — expected and fine for e2e,
+      # which only needs `adb install` to work below, not a Play-Store-ready
+      # signature (H5 review, MINOR 8).
       - name: Gradle release build (EXPO_PUBLIC_E2E=1)
         working-directory: apps/mobile/android
         env:
@@ -263,7 +269,15 @@ jobs:
             export PATH="$PATH":"$HOME/.maestro/bin"
             APK_PATH=$(find apps/mobile/android/app/build/outputs/apk/release -name "*.apk" | head -n1)
             adb install -r "$APK_PATH"
-            maestro test apps/mobile/.maestro/ --debug-output apps/mobile/maestro-debug-output
+            # `--debug-output` only writes Maestro's own run log (H5 review,
+            # IMPORTANT 5) — screenshots, videos, and per-command JSON (the
+            # actually useful evidence on a first-run failure) are written by
+            # the separate `--test-output-dir` flag instead. Pointed at a
+            # subdirectory of the same debug-output root so the single
+            # upload step below picks up both without a second path entry.
+            maestro test apps/mobile/.maestro/ \
+              --debug-output apps/mobile/maestro-debug-output \
+              --test-output-dir apps/mobile/maestro-debug-output/test-output
 
       - name: Upload Maestro debug artifacts
         if: failure()

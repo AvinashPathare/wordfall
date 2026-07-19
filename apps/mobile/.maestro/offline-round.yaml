@@ -38,11 +38,17 @@ appId: app.wordfall.mobile
 # paint, not just from some later point in the flow.
 - launchApp
 - assertVisible: "Wordfall"
-- assertNotVisible: "Couldn't load"
+# H5 review fix (CRITICAL 4): Maestro's `text` selector full-matches
+# (Kotlin `Regex.matches()`, not substring) — a literal "Couldn't load"
+# can never match the real message "Couldn't load categories. Check your
+# connection and try again." (app/categories.tsx:85), so the old pattern
+# was vacuously true whether or not the error actually showed. ".*"-suffixed
+# so this negative assertion is a real check again.
+- assertNotVisible: "Couldn't load.*"
 - tapOn: "Play"
 - assertVisible:
     id: "categories-grid"
-- assertNotVisible: "Couldn't load"
+- assertNotVisible: "Couldn't load.*"
 - tapOn: "Animals"
 - assertVisible:
     id: "e2e-answer"
@@ -52,20 +58,29 @@ appId: app.wordfall.mobile
 # threading under genuinely rapid guesses (H3b review flag: jest cannot
 # reproduce real-frame-rate rapid input, only a real device/emulator run
 # can).
+# H5 review fix (CRITICAL 1): KeyCap's accessibilityLabel is
+# `Letter ${letter} — ${STATE_LABEL[state]}` (apps/mobile/src/components/
+# KeyCap.tsx), e.g. "Letter L — not yet guessed" — a bare "Letter L" can
+# never full-match that (Maestro's `text` is a full-string Kotlin
+# `Regex.matches()`, not substring). ".*" absorbs the em-dash + state
+# suffix; safe because only KeyCap labels start with "Letter ".
 - tapOn:
-    text: "Letter L"
+    text: "Letter L.*"
     waitToSettleTimeoutMs: 0
 - tapOn:
-    text: "Letter I"
+    text: "Letter I.*"
     waitToSettleTimeoutMs: 0
 - tapOn:
-    text: "Letter O"
+    text: "Letter O.*"
     waitToSettleTimeoutMs: 0
 - tapOn:
-    text: "Letter N"
+    text: "Letter N.*"
     waitToSettleTimeoutMs: 0
+# H5 review fix (CRITICAL 3): the real heading text is "You won!"
+# (ResultOverlay.tsx:220) — the bare "You won" (missing the "!") fails a
+# full-string match.
 - assertVisible:
-    text: "You won"
+    text: "You won!"
     timeout: 10000
 # F-END-04 streak badge (H7) — first-ever win in a never-before-played
 # category: streak 1, best 1 (packages/content-client/src/stats-store.ts's
@@ -81,17 +96,28 @@ appId: app.wordfall.mobile
 # T-I-G-E-R (checked directly against the word above before pinning them),
 # so all six land as wrong guesses — exactly `config.maxWrong`
 # (seed.json: 6) — ending the round in a loss on the sixth.
-- tapOn: "Letter Q"
-- tapOn: "Letter W"
-- tapOn: "Letter X"
-- tapOn: "Letter Z"
-- tapOn: "Letter B"
-- tapOn: "Letter C"
+# H5 review fix (CRITICAL 1): same full-match fix as the LION taps above.
+- tapOn: "Letter Q.*"
+- tapOn: "Letter W.*"
+- tapOn: "Letter X.*"
+- tapOn: "Letter Z.*"
+- tapOn: "Letter B.*"
+- tapOn: "Letter C.*"
 - assertVisible:
     text: "Out of lives"
     timeout: 10000
 - assertVisible:
     id: "e2e-answer"
     text: "TIGER"
-- assertVisible: "Missed letters"
-- assertNotVisible: "Couldn't load"
+# H5 review fix (CRITICAL 3): the real summary text is
+# "Missed letters: <comma-separated letters>" (ResultOverlay.tsx:238) — a
+# bare "Missed letters" (no colon/suffix) fails a full-string match.
+# Verified against source: `missedLetters()` derives from TIGER's own
+# still-unrevealed answer letters (state.words), NOT from the wrong-guess
+# keys pressed above — since none of Q/W/X/Z/B/C are in TIGER, every one of
+# T/I/G/E/R stays unrevealed, so the actual rendered text is deterministically
+# "Missed letters: E, G, I, R, T". The regex below doesn't hardcode that
+# letter list (kept resilient to that derivation detail) but still requires
+# the literal "Missed letters:" prefix to be present.
+- assertVisible: "Missed letters:.*"
+- assertNotVisible: "Couldn't load.*"

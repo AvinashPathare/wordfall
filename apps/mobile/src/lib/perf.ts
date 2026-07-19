@@ -37,6 +37,15 @@
  * }`) — this module only ever produces the number; I1 owns wiring it into
  * `Analytics.track()` (this task's file discipline doesn't extend to
  * `src/lib/analytics.ts` or the `Analytics`/event-shape contracts).
+ *
+ * **I1's `app_open.coldStartMs` wiring must NOT present this figure as
+ * full-process cold start** (H5 review finding) — `app_launch` is marked at
+ * `_layout` module-eval, which is already after native process start, JS
+ * engine boot, and bundle load have all completed (see this file's own
+ * first paragraph above), so `getColdStartMs()` only ever measures the
+ * in-JS remainder from there to first-interactive; the true ≤2.0s
+ * cold-start promise is measured end-to-end, on-device, at the CP4 gate —
+ * not derived from this delta.
  */
 
 interface PerfMarks {

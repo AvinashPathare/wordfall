@@ -53,10 +53,20 @@ appId: app.wordfall.mobile
     id: "e2e-answer"
     text: "LION"
 - tapOn: "Reveal a letter"
+# H5 review fix (CRITICAL 2): the hint's spoken confirmation
+# ("Hint — I revealed", built by `buildHintAnnouncement()`) is delivered
+# via `AccessibilityInfo.announceForAccessibility` — it is NOT a node in
+# the view hierarchy, so `assertVisible` can never see it (verified against
+# apps/mobile/src/components/RevealLetterButton.tsx and
+# apps/mobile/src/lib/hint-announcement.ts). Retargeted to a REAL node:
 # WordBoard collapses into one accessible element whose label is
-# "<n> letters, <m> words[, <X> revealed]"
-# (apps/mobile/src/components/WordBoard.tsx's `summaryLabel`) — "I
-# revealed" appearing proves the hint actually revealed a letter.
+# `summaryLabel()` = "<n> letters, <m> words[, <X> revealed]"
+# (apps/mobile/src/components/WordBoard.tsx:33-42). For LION (4 letter
+# cells, 1 word) with `rand: () => 0` picking "I" first
+# (alphabetical I/L/N/O), the summary flips to the exact, source-derived
+# string below the instant the hint lands — full-matched (Maestro's `text`
+# selector is a full-string Kotlin `Regex.matches()`), proving the reveal
+# actually happened on screen.
 - assertVisible:
-    text: "I revealed"
+    text: "4 letters, 1 words, I revealed"
     timeout: 10000

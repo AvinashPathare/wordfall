@@ -18,12 +18,18 @@ appId: app.wordfall.mobile
 # Round 1 = LION (see offline-round.yaml's own doc comment for the full,
 # source-verified derivation) — won here just to reach a completed round;
 # the exact win path isn't this flow's concern.
-- tapOn: "Letter L"
-- tapOn: "Letter I"
-- tapOn: "Letter O"
-- tapOn: "Letter N"
+# H5 review fix (CRITICAL 1): KeyCap's accessibilityLabel is
+# "Letter <X> — <state>" (apps/mobile/src/components/KeyCap.tsx) —
+# Maestro's `text` selector full-matches (Kotlin `Regex.matches()`), so a
+# bare "Letter L" never matches; ".*" absorbs the em-dash + state suffix.
+- tapOn: "Letter L.*"
+- tapOn: "Letter I.*"
+- tapOn: "Letter O.*"
+- tapOn: "Letter N.*"
+# H5 review fix (CRITICAL 3): real heading text is "You won!"
+# (ResultOverlay.tsx:220), not "You won".
 - assertVisible:
-    text: "You won"
+    text: "You won!"
     timeout: 10000
 - killApp
 # Relaunch WITHOUT clearState: the persisted "completed a round" flag
