@@ -54,6 +54,13 @@ import { tokens } from '@wordfall/design-tokens';
  * synchronously from their respective module-level caches, so a mount-only
  * effect reading `motion` on its very first commit already sees the correct
  * answer.
+ *
+ * ACCEPTED RESIDUAL (M3-1 review): the cache is only *queried* at module
+ * load — until that first native promise resolves (a few ms into a cold
+ * start), `osReduceMotion` is still `false`, so a one-shot animation that
+ * mounts inside that window can play once under OS reduce-motion. RN exposes
+ * no synchronous read for this preference, so the window is unclosable from
+ * JS; in practice fonts/splash gating means no round UI mounts that early.
  */
 export interface Motion {
   /** Letter reveal fade/scale-in duration, ms. */
@@ -168,7 +175,7 @@ function subscribeOsReduceMotion(listener: OverrideListener): () => void {
  * value is otherwise only ever set once, automatically, before any test gets
  * a chance to influence it.
  */
-export function syncOsReduceMotionForTests(): Promise<void> {
+export function refreshOsReduceMotion(): Promise<void> {
   return AccessibilityInfo.isReduceMotionEnabled().then(setOsReduceMotion).catch(() => undefined);
 }
 
@@ -176,7 +183,7 @@ export function syncOsReduceMotionForTests(): Promise<void> {
 // own change event, so flipping the system reduce-motion toggle while the app
 // is already running still propagates to every mounted `useMotion()`
 // instance, without requiring a remount.
-void syncOsReduceMotionForTests();
+void refreshOsReduceMotion();
 AccessibilityInfo.addEventListener('reduceMotionChanged', setOsReduceMotion);
 
 /**

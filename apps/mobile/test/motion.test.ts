@@ -3,7 +3,7 @@ import { createElement, useEffect } from 'react';
 import { AccessibilityInfo } from 'react-native';
 import { act, render, renderHook, waitFor } from '@testing-library/react-native';
 import { tokens } from '@wordfall/design-tokens';
-import { setReduceMotionOverride, syncOsReduceMotionForTests, useMotion } from '../src/lib/motion';
+import { setReduceMotionOverride, refreshOsReduceMotion, useMotion } from '../src/lib/motion';
 
 /**
  * I-1 fix (final review of Workstream H): `motion.ts` now resolves the OS
@@ -30,7 +30,7 @@ import { setReduceMotionOverride, syncOsReduceMotionForTests, useMotion } from '
  * construction), never the OS arm at mount time. The tests below close that
  * blind spot directly.
  *
- * **Why `syncOsReduceMotionForTests()` instead of resetting Jest's module
+ * **Why `refreshOsReduceMotion()` instead of resetting Jest's module
  * registry.** This file's own top-level `import { useMotion } from
  * '../src/lib/motion'` above already triggered motion.ts's real,
  * once-at-load population before any `it()` body runs — using whatever
@@ -44,7 +44,7 @@ import { setReduceMotionOverride, syncOsReduceMotionForTests, useMotion } from '
  * `@testing-library/react-native`'s own module top level registers GLOBAL
  * `beforeAll`/`afterEach`/`afterAll` hooks — re-requiring it from inside a
  * running test throws "Hooks cannot be defined inside tests" (confirmed
- * empirically). `motion.ts` instead exports `syncOsReduceMotionForTests()` —
+ * empirically). `motion.ts` instead exports `refreshOsReduceMotion()` —
  * the exact same population step real module load runs once, re-invokable
  * on demand — so each test can deterministically set the shared
  * module-level OS cache via a freshly-mocked
@@ -69,14 +69,14 @@ describe('useMotion', () => {
     // back to `false` for the next test.
     await act(async () => {
       setReduceMotionOverride(false);
-      await syncOsReduceMotionForTests();
+      await refreshOsReduceMotion();
     });
   });
 
   describe('OS reduce-motion resolved at module load', () => {
     it('OFF: returns the token durations unchanged, seeded synchronously on the first render', async () => {
       jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(false);
-      await syncOsReduceMotionForTests();
+      await refreshOsReduceMotion();
 
       const { result } = await renderHook(() => useMotion());
 
@@ -92,7 +92,7 @@ describe('useMotion', () => {
 
     it('ON: zeroes every duration, seeded synchronously on the first render (no waitFor needed)', async () => {
       jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
-      await syncOsReduceMotionForTests();
+      await refreshOsReduceMotion();
 
       const { result } = await renderHook(() => useMotion());
 
@@ -105,7 +105,7 @@ describe('useMotion', () => {
 
     it('ON: does NOT zero `scale` — it is a visual target value, not a duration (see motion.ts doc comment)', async () => {
       jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
-      await syncOsReduceMotionForTests();
+      await refreshOsReduceMotion();
 
       const { result } = await renderHook(() => useMotion());
 
@@ -124,7 +124,7 @@ describe('useMotion', () => {
      */
     it('a mount-only one-shot-animation reader gets zero-duration on its VERY FIRST commit', async () => {
       jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
-      await syncOsReduceMotionForTests(); // cache already settled BEFORE anything mounts.
+      await refreshOsReduceMotion(); // cache already settled BEFORE anything mounts.
 
       let capturedOnMount: number | null = null;
 
@@ -148,7 +148,7 @@ describe('useMotion', () => {
   describe('OS reduce-motion changes live (reduceMotionChanged)', () => {
     it('an already-mounted useMotion() instance updates when the OS fires reduceMotionChanged', async () => {
       jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(false);
-      await syncOsReduceMotionForTests();
+      await refreshOsReduceMotion();
 
       const { result } = await renderHook(() => useMotion());
       expect(result.current.reveal).toBeGreaterThan(0);

@@ -5,7 +5,7 @@ import { fireEvent, renderHook, userEvent } from '@testing-library/react-native'
 import { useRouter } from 'expo-router';
 import type { Settings, SettingsStore } from '@wordfall/content-client';
 import { ServicesProvider, type Services } from '../src/lib/services';
-import { setReduceMotionOverride, syncOsReduceMotionForTests, useMotion } from '../src/lib/motion';
+import { setReduceMotionOverride, refreshOsReduceMotion, useMotion } from '../src/lib/motion';
 import Settings_ from '../app/settings';
 import { buildStubServices } from './fixtures';
 
@@ -161,7 +161,7 @@ describe('Settings screen', () => {
    * 'isReduceMotionEnabled')` inside an `it()` body (this describe block's
    * original shape) runs too late to influence that already-completed
    * population. Every test below that drives the OS arm now calls
-   * `syncOsReduceMotionForTests()` (test/motion.test.ts's own file comment
+   * `refreshOsReduceMotion()` (test/motion.test.ts's own file comment
    * has the full rationale) right after mocking, to deterministically
    * re-sync the shared cache before rendering.
    */
@@ -171,12 +171,12 @@ describe('Settings screen', () => {
       // Restored to the preset's own default (`() => Promise.resolve(false)`)
       // by `restoreAllMocks()` above — re-running the sync step now resets
       // the shared module-level OS cache back to `false` for the next test.
-      await syncOsReduceMotionForTests();
+      await refreshOsReduceMotion();
     });
 
     it('override=true zeroes durations even when the OS reduce-motion setting is off', async () => {
       jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(false);
-      await syncOsReduceMotionForTests();
+      await refreshOsReduceMotion();
 
       setReduceMotionOverride(true);
       const { result } = await renderHook(() => useMotion());
@@ -190,7 +190,7 @@ describe('Settings screen', () => {
 
     it('OS reduce-motion still wins (stays zeroed) even when override=false', async () => {
       jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
-      await syncOsReduceMotionForTests();
+      await refreshOsReduceMotion();
 
       setReduceMotionOverride(false);
       const { result } = await renderHook(() => useMotion());
@@ -200,7 +200,7 @@ describe('Settings screen', () => {
 
     it('override=false and OS off: full motion (override never re-enables what the OS allows, but also never reduces it)', async () => {
       jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(false);
-      await syncOsReduceMotionForTests();
+      await refreshOsReduceMotion();
 
       setReduceMotionOverride(false);
       const { result } = await renderHook(() => useMotion());
@@ -211,7 +211,7 @@ describe('Settings screen', () => {
     it("toggling the settings screen's Reduce motion switch flips a separately-mounted useMotion() instance live", async () => {
       const services = buildStubServices();
       jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(false);
-      await syncOsReduceMotionForTests();
+      await refreshOsReduceMotion();
 
       const { result } = await renderHook(() => useMotion());
       expect(result.current.reveal).toBeGreaterThan(0);
