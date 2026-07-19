@@ -2,28 +2,30 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { AccessibilityInfo, StyleSheet, Text, View } from 'react-native';
 import { useGameRound } from '@wordfall/game-hooks';
-import { guessLetter } from '@wordfall/game-core';
+import { guessLetter, type RoundState } from '@wordfall/game-core';
 import type { Category } from '@wordfall/content-client';
 import { tokens } from '@wordfall/design-tokens';
 import { useServices } from '../../src/lib/services';
 import { markRoundCompleted } from '../../src/lib/returning';
 import { buildGuessAnnouncement, buildResultAnnouncement } from '../../src/lib/announcements';
 import { isSimplifiedTier } from '../../src/lib/deviceTier';
-import { AnimationPendingProvider } from '../../src/lib/animation-pending';
+import { AnimationPendingProvider, usePendingAnimations } from '../../src/lib/animation-pending';
 import { WordBoard } from '../../src/components/WordBoard';
 import { Keyboard } from '../../src/components/Keyboard';
 import { LivesHearts } from '../../src/components/LivesHearts';
 import { HintLine } from '../../src/components/HintLine';
 import { GallowsFigure } from '../../src/components/GallowsFigure';
+import { ResultOverlay } from '../../src/components/ResultOverlay';
 
 /**
  * Gameplay screen (H3a: board/keyboard/lives/hint + Play wiring; H3b adds
  * the gallows figure, reveal-cascade stagger, board pulse, and a11y
- * guess/result announcements — mirrors apps/web's G3a+G3b `Play.tsx`, minus
- * H4's result overlay). Layout, top to bottom: a thin category-color accent
- * stripe, lives + hint, the gallows figure, the word board, then the
- * on-screen keyboard. All game state flows through `useGameRound` (§3
- * frozen contract) — this screen owns only view-local concerns:
+ * guess/result announcements; H4 adds the result overlay + confetti and
+ * wires `playAgain` — mirrors apps/web's G3a+G3b+G4 `Play.tsx`). Layout, top
+ * to bottom: a thin category-color accent stripe, lives + hint, the gallows
+ * figure, the word board, then the on-screen keyboard. All game state flows
+ * through `useGameRound` (§3 frozen contract) — this screen owns only
+ * view-local concerns:
  *
  *  - The category lookup, for the accent stripe color. `useGameRound`
  *    doesn't expose the category (only `categoryId` in, round state out),
@@ -62,12 +64,39 @@ import { GallowsFigure } from '../../src/components/GallowsFigure';
  *  - `AnimationPendingProvider` (H3b — H4's result overlay gates on this):
  *    one shared provider for the whole round-rendering subtree, so
  *    `GallowsFigure`'s stroke draw-on and `WordBoard`/`LetterSlot`'s reveal
- *    pops all register into the SAME counter H4 will read.
+ *    pops all register into the SAME counter `ResultOverlay` reads.
+ *  - `ResultOverlay` (H4, F-END-01..03): rendered UNCONDITIONALLY inside
+ *    `RoundContent` below (a child of `AnimationPendingProvider`, not this
+ *    top-level `Play` function itself — see `RoundContent`'s own doc
+ *    comment for why that boundary matters) whenever a round exists;
+ *    `ResultOverlay` owns its OWN mount gate end-to-end
+ *    (`round.status !== 'playing' && usePendingAnimations().count === 0`).
+ *    "Play again" wires straight to `useGameRound`'s own `playAgain()`;
+ *    "Categories" uses `router.replace` (NOT `push`) — a dead, already-
+ *    finished round has no business staying reachable via the back stack,
+ *    same rationale as the unknown-`:categoryId` redirect above.
+ *  - Announcement ownership (H4 ground truth): THIS screen's `handleGuess`
+ *    wrapper (below) is the ONLY place that calls
+ *    `AccessibilityInfo.announceForAccessibility` for a round's entire
+ *    lifetime, per-guess AND result alike — `ResultOverlay` deliberately
+ *    never announces on its own mount (see that component's own doc
+ *    comment), so there is exactly one announcement per round end, not two.
+ *  - Android TalkBack companion (H4 — RN has no focus-trap primitive;
+ *    `ResultOverlay`'s own `accessibilityViewIsModal` handles iOS
+ *    containment): while the overlay is showing, the still-mounted game
+ *    area behind it is pulled out of the accessibility tree
+ *    (`importantForAccessibility="no-hide-descendants"` +
+ *    `accessibilityElementsHidden`) so TalkBack can't wander into dead
+ *    board/keyboard content a sighted player can no longer interact with
+ *    either (the Modal already blocks touch). This screen has no DOM-style
+ *    focus to "return" once the overlay unmounts (unlike apps/web's
+ *    `board-area` `tabIndex={-1}` + `.focus()` — RN has no equivalent
+ *    imperative accessibility-focus API without a native view handle), so
+ *    that part of the web parity is intentionally not attempted here.
  *
- * Deliberately NOT included here (still H4's scope): the result overlay
- * itself, and a physical-keyboard input path (mobile has no equivalent to
- * apps/web's `usePhysicalKeyboard` — on-screen `Keyboard` presses are the
- * only guess input).
+ * Deliberately NOT included here: a physical-keyboard input path (mobile
+ * has no equivalent to apps/web's `usePhysicalKeyboard` — on-screen
+ * `Keyboard` presses are the only guess input).
  */
 export default function Play(): React.JSX.Element {
   const { categoryId } = useLocalSearchParams<{ categoryId: string }>();
@@ -83,7 +112,7 @@ export default function Play(): React.JSX.Element {
   // () => number` without narrowing first. Branching here (rather than a
   // `... ?? {}` spread) lets TypeScript narrow `rand` to `() => number` in
   // the truthy branch and omit the key entirely in the other.
-  const { round, livesLeft, hint, guess, abandon } = useGameRound(
+  const { round, livesLeft, hint, guess, playAgain, abandon } = useGameRound(
     rand ? { repo, recent, stats, analytics, rand } : { repo, recent, stats, analytics },
     categoryId ?? ''
   );
@@ -171,19 +200,87 @@ export default function Play(): React.JSX.Element {
       ) : null}
       {round ? (
         <AnimationPendingProvider>
-          <LivesHearts maxWrong={round.maxWrong} livesLeft={livesLeft} />
-          <HintLine hint={hint} />
-          <GallowsFigure wrongCount={round.wrongGuesses.length} simplified={simplified} />
-          <WordBoard words={round.words} pulseEnabled={round.status === 'playing'} />
-          <Keyboard guessed={round.guessed} wrongGuesses={round.wrongGuesses} onGuess={handleGuess} />
-          {isE2E ? (
-            <Text testID="e2e-answer" style={styles.e2eAnswer}>
-              {round.answer}
-            </Text>
-          ) : null}
+          <RoundContent
+            round={round}
+            livesLeft={livesLeft}
+            hint={hint}
+            simplified={simplified}
+            isE2E={isE2E}
+            onGuess={handleGuess}
+            onPlayAgain={playAgain}
+            onCategories={() => router.replace('/categories')}
+            categoryColor={category?.color}
+          />
         </AnimationPendingProvider>
       ) : null}
     </View>
+  );
+}
+
+interface RoundContentProps {
+  round: RoundState;
+  livesLeft: number;
+  hint: string;
+  simplified: boolean;
+  isE2E: boolean;
+  onGuess: (letter: string) => void;
+  onPlayAgain: () => void;
+  onCategories: () => void;
+  categoryColor: string | undefined;
+}
+
+/**
+ * The round's actual gameplay + result-overlay content — a CHILD of
+ * `AnimationPendingProvider` (not inlined directly into `Play` above),
+ * which is what lets it call `usePendingAnimations()` and see the REAL
+ * combined count. `Play` itself can't do this: it's the component that
+ * *instantiates* `<AnimationPendingProvider>` as an element, so a hook call
+ * in `Play`'s own body would read the DEFAULT (no-provider) context value,
+ * not the live one — context only flows to descendants, never back up to
+ * the component that renders the provider. Reading `count` here is used
+ * purely for the Android TalkBack companion (hiding the game area from the
+ * accessibility tree while the overlay is open) — `ResultOverlay` itself
+ * independently re-derives the identical `round.status !== 'playing' &&
+ * count === 0` condition for its OWN mount gate (H4 ground truth:
+ * "Subscribe via the context's count"), so this is intentional duplicate
+ * *reading* of one piece of context state in two nearby components, not
+ * duplicated state.
+ */
+function RoundContent({
+  round,
+  livesLeft,
+  hint,
+  simplified,
+  isE2E,
+  onGuess,
+  onPlayAgain,
+  onCategories,
+  categoryColor,
+}: RoundContentProps): React.JSX.Element {
+  const { count } = usePendingAnimations();
+  const overlayVisible = round.status !== 'playing' && count === 0;
+
+  return (
+    <>
+      <View
+        testID="game-area"
+        style={styles.gameArea}
+        accessibilityElementsHidden={overlayVisible}
+        importantForAccessibility={overlayVisible ? 'no-hide-descendants' : 'auto'}
+      >
+        <LivesHearts maxWrong={round.maxWrong} livesLeft={livesLeft} />
+        <HintLine hint={hint} />
+        <GallowsFigure wrongCount={round.wrongGuesses.length} simplified={simplified} />
+        <WordBoard words={round.words} pulseEnabled={round.status === 'playing'} />
+        <Keyboard guessed={round.guessed} wrongGuesses={round.wrongGuesses} onGuess={onGuess} />
+        {isE2E ? (
+          <Text testID="e2e-answer" style={styles.e2eAnswer}>
+            {round.answer}
+          </Text>
+        ) : null}
+      </View>
+      <ResultOverlay state={round} onPlayAgain={onPlayAgain} onCategories={onCategories} categoryColor={categoryColor} />
+    </>
   );
 }
 
@@ -199,6 +296,21 @@ const styles = StyleSheet.create({
   accent: {
     alignSelf: 'stretch',
     height: 4,
+  },
+  // Was `container`'s own `gap`/`alignItems` before H4 (LivesHearts/
+  // HintLine/GallowsFigure/WordBoard/Keyboard were direct children of
+  // `AnimationPendingProvider`, itself invisible to Yoga's layout — a
+  // context Provider renders no host node, so `container`'s flex styling
+  // applied to its "flattened" children exactly as if there were no
+  // provider in between). H4 needed a REAL host `View` around this same
+  // content (the only way to apply `importantForAccessibility`/
+  // `accessibilityElementsHidden` to the whole group without adding new
+  // props to five components outside this task's file discipline) —
+  // moving the same gap/alignItems here reproduces the identical spacing
+  // one level down instead.
+  gameArea: {
+    alignItems: 'center',
+    gap: 16,
   },
   // Invisible but present (H global constraints — the e2e seam must stay
   // readable by Maestro): height/opacity zeroed, deliberately NOT
